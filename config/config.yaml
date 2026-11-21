@@ -1,0 +1,38 @@
+general:
+  seed: 3217
+  n_jobs: 1
+
+data:
+  kaggle_handle: "retailrocket/ecommerce-dataset"
+  data_dir: "data"
+  keep_properties: ["categoryid", "available"]
+
+paths:
+  model_dir: "models"
+
+evaluation:
+  valid_start: "2015-08-21"
+  test_start: "2015-09-04"
+  data_end: "2015-09-18 03:00"
+  freeze_date: "2015-07-06"
+
+model:
+  n_slots: 20
+  event_weight: [1.0, 2.0, 3.0]
+  pop_windows_days: [3, 7, 14, 28, 0]
+  knn_neighbours: 100
+  history_weights: [0.0, 0.25, 1.0]
+  max_items_per_visitor: 200
+
+  mf_rank: 128
+  mf_min_item_visitors: 10
+
+business_logic:
+  new_item_slots: [0, 1, 2, 3, 4, 6]
+  new_item_value: 5.0
+
+plotting:
+  series: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
+  ink: "#0b0b0b"
+  muted: "#898781"
+  grid: "#e1e0d9"

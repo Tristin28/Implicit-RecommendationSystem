@@ -1,0 +1,40 @@
+.venv
+data
+__pycache__/
+.ipynb_checkpoints
+.env
+/models/
+notebooks/14_implicit_recommendations.ipynb
+*.egg-info
+
+# Local credentials and environment files (env.example is a safe template).
+.env.*
+.aws/
+secrets/
+*.pem
+*.key
+
+# Additional virtual environments and generated data/model artefacts.
+.venv*/
+venv/
+env/
+datasets/
+*.joblib
+*.pkl
+*.pickle
+*.parquet
+
+# Local caches, test output, editor files, and operating-system metadata.
+.DS_Store
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.log
+*.tmp
+*.swp
+*~
