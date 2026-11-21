@@ -1,0 +1,36 @@
+include:
+  - monitoring/compose.yaml
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: recs
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+      POSTGRES_DB: recs
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "recs", "-d", "recs"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    image: retailrocket-serving:1.1
+    ports:
+      - "8888:8888"
+    environment:
+      MODEL_PATH: /app/models/task14-20261118T200340777500Z.joblib
+      DATABASE_URL: "host=db port=5432 dbname=recs user=recs connect_timeout=5"
+      PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+    volumes:
+      - ./models:/app/models:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
