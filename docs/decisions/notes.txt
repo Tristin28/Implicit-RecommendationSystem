@@ -1,0 +1,5 @@
+Answer to why i grouped the tests in some files rather each test in its own file (idk if this will be needed)
+Multiple quirks may involve the same function. Grouping tests by functionality makes them easier to maintain and helps you quickly identify which component failed.
+
+
+Many of the functions have different parameters because i wanted to eliminate the notebook's dependency on global variables, making the function reusable and independently testable.
