@@ -58,10 +58,15 @@ def _window_summary(w):
         "carted_or_bought_targets": w.tg.cart.sum(),
     }
 
-def _run_training():
+def _run_training(cfg=None, *, output_dir=None):
     """Coordinate existing module functions; write outputs only when invoked."""
-    cfg = load_config()
-    output_dir = Path(os.environ.get("MODEL_DIR", cfg["MODEL_DIR"])).resolve()
+    if cfg is None:
+        cfg = load_config()
+
+    if output_dir is None:
+        output_dir = os.environ.get("MODEL_DIR", cfg["MODEL_DIR"])
+
+    output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     started_at = datetime.now(timezone.utc)

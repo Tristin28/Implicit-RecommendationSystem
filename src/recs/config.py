@@ -44,7 +44,9 @@ def load_config(path=None):
         "MUTED": raw["plotting"]["muted"],
         "GRID": raw["plotting"]["grid"],
         "MODEL_DIR": raw["paths"]["model_dir"],
-        "HOLDOUT_SHA256": raw["evaluation"]["holdout_sha256"]
+        "HOLDOUT_SHA256": raw["evaluation"]["holdout_sha256"],
+        "GATE_METRIC": raw["evaluation"]["gate_metric"],
+        "GATE_THRESHOLD": raw["evaluation"]["gate_threshold"],
     }
 
     return cfg
