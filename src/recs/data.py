@@ -46,7 +46,8 @@ def load_events(cfg) -> tuple[pd.DataFrame, dict]:
     # Without PSEUDONYM_KEY the mapping cannot be rebuilt; with the default teaching key, anyone holding the notebook can.
     ids = np.unique(raw.visitorid.values)
     digest = np.array([int.from_bytes(hashlib.blake2b(str(i).encode(), key=PSEUDONYM_KEY, digest_size=8).digest(), "big") for i in ids], dtype=np.uint64)
-    pseudonym = np.empty(len(ids), np.int32); pseudonym[np.argsort(digest, kind="stable")] = np.arange(len(ids), dtype=np.int32)
+    pseudonym = np.empty(len(ids), np.int32)
+    pseudonym[np.argsort(digest, kind="stable")] = np.arange(len(ids), dtype=np.int32)
     ev = pd.DataFrame({"ts": pd.to_datetime(raw.timestamp.values, unit="ms"),
                        "visitor": pseudonym[np.searchsorted(ids, raw.visitorid.values)],
                        "ev": raw.event.astype(str).map({e: i for i, e in enumerate(EVENTS)}).astype(np.int8).values,
@@ -72,7 +73,8 @@ def load_properties(cfg) -> tuple[pd.DataFrame, dict]:
     for f in ["item_properties_part1.csv", "item_properties_part2.csv"]:
         for batch in pacsv.open_csv(get_raw(f, cfg), read_options=pacsv.ReadOptions(block_size=32 << 20), convert_options=opts):
             rows += batch.num_rows
-            codes.update(pc.unique(batch["property"]).to_pylist()); snapshots.update(pc.unique(batch["timestamp"]).to_pylist())
+            codes.update(pc.unique(batch["property"]).to_pylist())
+            snapshots.update(pc.unique(batch["timestamp"]).to_pylist())
             items.update(pc.unique(batch["itemid"]).to_pylist())
             keep.append(batch.filter(pc.is_in(batch["property"], value_set=pa.array(KEEP_PROPERTIES))).to_pandas())
     p = pd.concat(keep, ignore_index=True)

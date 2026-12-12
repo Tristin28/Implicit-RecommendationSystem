@@ -17,7 +17,8 @@ def recommend(w, cands, pop_items, n=None, *, cfg) -> pd.DataFrame:
     k = KEY(w.vis.visitor.values[rows], items)
     keep = ~pd.Index(k).isin(w.excl)
     rows, items, prio, k = rows[keep], items[keep], prio[keep], k[keep]
-    o = np.lexsort((items, prio, rows)); rows, items, k = rows[o], items[o], k[o]     # ties broken by item id
+    o = np.lexsort((items, prio, rows))
+    rows, items, k = rows[o], items[o], k[o]     # ties broken by item id
     first = ~pd.Index(k).duplicated()
     rows, items = rows[first], items[first]
     rank = pd.Series(rows).groupby(rows).cumcount().values

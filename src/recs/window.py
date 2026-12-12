@@ -3,7 +3,8 @@ import numpy as np
 import pandas as pd
 import hashlib 
 
-KEY = lambda v, i: (np.asarray(v, dtype=np.int64) << 20) | np.asarray(i, dtype=np.int64)   # a (visitor, item) pair as one integer
+def KEY(v, i):
+    return (np.asarray(v, dtype=np.int64) << 20) | np.asarray(i, dtype=np.int64)   # a (visitor, item) pair as one integer
 
 def make_window(tr: pd.DataFrame, te: pd.DataFrame, name: str) -> SimpleNamespace:
     '''Seeded protocol. Seed = the visitor's first event in the window; context = the seed plus everything the visitor

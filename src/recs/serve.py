@@ -18,7 +18,8 @@ def serve(seed, history=(), *, knn, pos, cat_test, top_leaf, top_par, pop_list, 
     W_HIST = w_hist
     N_SLOTS = cfg["N_SLOTS"]
     ctx = [seed] + list(history)
-    p = pos.reindex(ctx).values; ok = ~np.isnan(p)
+    p = pos.reindex(ctx).values
+    ok = ~np.isnan(p)
     out = []
     if ok.any():
         q = sp.csr_matrix((np.r_[1.0, np.full(len(ctx) - 1, W_HIST)][ok].astype(np.float32), (np.zeros(ok.sum(), int), p[ok].astype(int))),
@@ -29,7 +30,8 @@ def serve(seed, history=(), *, knn, pos, cat_test, top_leaf, top_par, pop_list, 
     recs, seen = [], set(ctx)
     for i in out:
         if i not in seen:
-            recs.append(i); seen.add(i)
+            recs.append(i)
+            seen.add(i)
         if len(recs) == N_SLOTS:
             break
     return recs

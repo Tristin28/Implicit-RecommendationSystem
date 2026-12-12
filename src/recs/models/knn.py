@@ -14,7 +14,8 @@ def visitor_item_matrix(tr, cap, min_item_visitors=1):
     if min_item_visitors > 1:
         ni = pairs.groupby("itemid").size()
         pairs = pairs[pairs.itemid.isin(ni[ni >= min_item_visitors].index)]
-    items = np.sort(pairs.itemid.unique()); vids = np.sort(pairs.visitor.unique())
+    items = np.sort(pairs.itemid.unique())
+    vids = np.sort(pairs.visitor.unique())
     X = sp.csr_matrix((np.ones(len(pairs), np.float32), (np.searchsorted(vids, pairs.visitor.values), np.searchsorted(items, pairs.itemid.values))),
                       shape=(len(vids), len(items)))
     return X, items
@@ -27,20 +28,28 @@ def fit_knn(tr, cap=_DEFAULT_CAP, k=None, blocks=8, *, cfg):
     if k is None:
         k = cfg["KNN_NEIGHBOURS"]
     X, items = visitor_item_matrix(tr, cap)
-    deg = np.asarray(X.sum(0)).ravel(); Xc = X.tocsc()
+    deg = np.asarray(X.sum(0)).ravel()
+    Xc = X.tocsc()
     R, C, V = [], [], []
     edges = np.linspace(0, len(items), blocks + 1).astype(int)
     for a, b in zip(edges[:-1], edges[1:]):
         B = (Xc[:, a:b].T @ X).tocsr()
-        r = np.repeat(np.arange(b - a), np.diff(B.indptr)); c = B.indices; v = B.data / np.sqrt(deg[r + a] * deg[c])
-        off = c != r + a; r, c, v = r[off], c[off], v[off]
-        cnt = np.bincount(r, minlength=b - a); heavy = cnt[r] > k
+        r = np.repeat(np.arange(b - a), np.diff(B.indptr))
+        c = B.indices
+        v = B.data / np.sqrt(deg[r + a] * deg[c])
+        off = c != r + a
+        r, c, v = r[off], c[off], v[off]
+        cnt = np.bincount(r, minlength=b - a)
+        heavy = cnt[r] > k
         if heavy.any():                                    # sort only the rows that have more than k neighbours
             hr, hc, hv = r[heavy], c[heavy], v[heavy]
-            o = np.lexsort((hc, -hv, hr)); hr, hc, hv = hr[o], hc[o], hv[o]
+            o = np.lexsort((hc, -hv, hr))
+            hr, hc, hv = hr[o], hc[o], hv[o]
             s = (np.arange(len(hr)) - np.searchsorted(hr, hr)) < k
             r, c, v = np.r_[r[~heavy], hr[s]], np.r_[c[~heavy], hc[s]], np.r_[v[~heavy], hv[s]]
-        R.append(r + a); C.append(c); V.append(v.astype(np.float32))
+        R.append(r + a)
+        C.append(c)
+        V.append(v.astype(np.float32))
         del B
     S = sp.csr_matrix((np.concatenate(V), (np.concatenate(R), np.concatenate(C))), shape=(len(items), len(items)))
     return SimpleNamespace(S=S, items=items, n_visitors=X.shape[0])
