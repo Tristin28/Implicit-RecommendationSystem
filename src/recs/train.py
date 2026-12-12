@@ -23,7 +23,7 @@ from recs.models.popularity import popularity
 from recs.properties import at_event_time
 from recs.recommend import cf_plus_category, recommend
 from recs.serve import serving_tables
-from recs.window import make_window
+from recs.window import make_window, holdout_fingerprint, verify_holdout, HoldoutChangedError
 from recs.logging_setup import setup_logging
 
 
@@ -88,13 +88,9 @@ def _run_training():
         val = make_window(ev[ev.ts < valid_start], ev[(ev.ts >= valid_start) & (ev.ts < test_start)], "validation",)
         test = make_window(ev[ev.ts < test_start], ev[(ev.ts >= test_start) & (ev.ts < data_end)], "test")
         windows = {"validation": _window_summary(val), "test": _window_summary(test)}
-        holdout_sha256 = hashlib.sha256(pd.concat([
-            test.vis[["visitor", "seed"]].rename(columns={"seed": "itemid"}).assign(role="seed"),
-            test.tg[["visitor", "itemid"]].assign(role="target"),
-        ]).to_csv(index=False).encode()).hexdigest()
-        snapshot_sha256 = hashlib.sha256(
-            props[props.ts <= test_start].to_csv(index=False).encode()
-        ).hexdigest()
+        holdout_sha256 = holdout_fingerprint(test)
+        holdout_sha256 = verify_holdout(test, cfg["HOLDOUT_SHA256"])
+        snapshot_sha256 = hashlib.sha256(props[props.ts <= test_start].to_csv(index=False).encode()).hexdigest()
 
         logger.info("Selecting popularity look-back and history weight on validation")
         stage_started = time.perf_counter()
@@ -248,6 +244,9 @@ def main():
     try:
         artefact_path = _run_training()
         logger.info("Training completed successfully. Artefacts saved at: %s", artefact_path)
+    except HoldoutChangedError as e:
+        logger.error("%s", e)
+        raise SystemExit(2)
     except Exception as e:
         logger.exception("Training failed due to an unexpected error: %s", e)
         raise SystemExit(1)
