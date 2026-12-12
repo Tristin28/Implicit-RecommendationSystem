@@ -25,6 +25,7 @@ from recs.recommend import cf_plus_category, recommend
 from recs.serve import serving_tables
 from recs.window import make_window, holdout_fingerprint, verify_holdout, HoldoutChangedError
 from recs.logging_setup import setup_logging
+from recs.parity import check_batch_request_parity
 
 
 logger = logging.getLogger(__name__)
@@ -148,6 +149,30 @@ def _run_training(cfg=None, *, output_dir=None):
         selected_model = "item-kNN + category context"
         test_rows[selected_model] = evaluate(test, rec, cfg=cfg)[0]
         pos, top_leaf, top_par, pop_list = serving_tables(knn, tops_test, pop_test, cfg=cfg)
+        serve_kwargs = {
+            "knn": knn,
+            "pos": pos,
+            "cat_test": cat_test,
+            "top_leaf": top_leaf,
+            "top_par": top_par,
+            "pop_list": pop_list,
+            "parent": parent,
+            "w_hist": w_hist,
+            "cfg": {"N_SLOTS": cfg["N_SLOTS"]},
+        }
+        matched = check_batch_request_parity(
+            test,
+            rec,
+            serve_kwargs,
+            seed=cfg["SEED"],
+            sample_size=1000,
+        )
+        
+        logger.info(
+            "Batch-request parity: %d/%d exact matches",
+            matched,
+            matched,
+        )
         durations["category_context_seconds"] = time.perf_counter() - stage_started
 
     model_version = started_at.strftime("task14-%Y%m%dT%H%M%S%fZ")
@@ -157,11 +182,7 @@ def _run_training(cfg=None, *, output_dir=None):
     
     bundle = {
         "model_version": model_version,
-        "serve_kwargs": {
-            "knn": knn, "pos": pos, "cat_test": cat_test,
-            "top_leaf": top_leaf, "top_par": top_par, "pop_list": pop_list,
-            "parent": parent, "w_hist": w_hist, "cfg": {"N_SLOTS": cfg["N_SLOTS"]},
-        },
+        "serve_kwargs": serve_kwargs,
         "popularity_ranking": pop_test,
         "category_tops": tops_test,
         "root_of": root_of,
