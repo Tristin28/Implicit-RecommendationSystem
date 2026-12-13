@@ -18,7 +18,8 @@ dependencies = [
     "kagglehub>=0.3",
     "networkx>=3.2",
     "PyYAML>=6.0",
-    "python-dotenv>=1.0"
+    "python-dotenv>=1.0",
+    "mlflow-skinny==3.17.2"
 ]
 
 [project.optional-dependencies]
