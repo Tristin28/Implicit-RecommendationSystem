@@ -4,7 +4,7 @@
 .PHONY: install lint test validate gate build ci
 
 install:
-	python -m pip install -r requirements.txt
+	python -m pip install -r requirements.txt -r requirements-serving.txt
 	python -m pip install --no-deps -e .
 
 lint:

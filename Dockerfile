@@ -12,9 +12,6 @@ COPY src/recs/api.py ./recs/api.py
 COPY src/recs/db.py ./recs/db.py
 COPY src/recs/metrics.py ./recs/metrics.py
 
-# Directory for the externally mounted model
-RUN mkdir -p /app/models
-
 # Preventing Python from writing .pyc files to disk and buffering stdout/stderr
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

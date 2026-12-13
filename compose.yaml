@@ -23,14 +23,17 @@ services:
     ports:
       - "8888:8888"
     environment:
-      MODEL_PATH: /app/models/task14-20261118T200340777500Z.joblib
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_URI: models:/retailrocket-recs@champion
+      MLFLOW_HTTP_REQUEST_MAX_RETRIES: "0"
+      MLFLOW_HTTP_REQUEST_TIMEOUT: "5"
       DATABASE_URL: "host=db port=5432 dbname=recs user=recs connect_timeout=5"
       PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
-    volumes:
-      - ./models:/app/models:ro
     depends_on:
       db:
         condition: service_healthy
+      mlflow:
+        condition: service_started
 
   mlflow:
     build: ./mlflow
