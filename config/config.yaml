@@ -17,7 +17,7 @@ evaluation:
   freeze_date: "2015-07-06"
   holdout_sha256: "b8bd4e5b5fb7d7d5cbf1a6aa5cc5dd1f911f7d330bde17f009fa04be1ce57559"
   gate_metric: "recall@20"
-  gate_threshold: 0.25
+  gate_threshold: 0.30
 
 model:
   n_slots: 20
