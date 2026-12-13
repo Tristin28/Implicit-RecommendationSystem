@@ -7,3 +7,5 @@ CREATE TABLE IF NOT EXISTS predictions (
     recommendations BIGINT[] NOT NULL,
     model_version TEXT NOT NULL
 );
+
+CREATE DATABASE mlflow;
