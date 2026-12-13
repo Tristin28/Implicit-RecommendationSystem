@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 PACKAGE_DIR = Path(__file__).resolve().parent
 INVESTIGATIONS_EXPERIMENT = "retailrocket-investigations"
 PARAMETERS = (
-    "SEED", "N_JOBS", "VALID_START", "TEST_START", "DATA_END", "EVENT_WEIGHT", "N_SLOTS",
+    "SEED", "N_JOBS", "TRAIN_START", "VALID_START", "TEST_START", "DATA_END", "EVENT_WEIGHT", "N_SLOTS",
     "KNN_NEIGHBOURS", "MAX_ITEMS_PER_VISITOR", "POP_WINDOWS_DAYS", "HISTORY_WEIGHTS",
 )
 SIZE_FIELDS = ("training_events", "evaluation_events", "active_visitors", "scored_visitors", "target_items")
@@ -147,6 +147,8 @@ def log_training_result(cfg, run_id, artefact_path):
 
     params = {name.lower(): metadata["configuration"][name] for name in PARAMETERS}
     params["observed_event_start"] = metadata["temporal_protocol"]["observed_event_start"]
+    for window, bounds in metadata["training_windows"].items():
+        params.update({f"{window}/{name}": value for name, value in bounds.items()})
     params.update({name.lower(): value for name, value in metadata["selected_parameters"].items()})
     params.update({"dataset/" + name: count for name, count in metadata["dataset_sizes"].items()})
     params["knn/training_visitors"] = metadata["model_shape"]["training_visitors"]

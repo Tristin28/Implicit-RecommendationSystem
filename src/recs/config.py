@@ -1,11 +1,25 @@
+from datetime import date
 import os
 from pathlib import Path
+import re
 
 import numpy as np
 import pandas as pd
 import yaml
 
-def load_config(path=None):
+def _parse_train_start(value):
+    if value is None:
+        return None
+    value = str(value)
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError("Training start must be a date in YYYY-MM-DD format.")
+    try:
+        return pd.Timestamp(date.fromisoformat(value))
+    except ValueError as exc:
+        raise ValueError("Training start must be a valid calendar date in YYYY-MM-DD format.") from exc
+
+
+def load_config(path=None, *, train_start=None):
     if path is None:
         #Recall if the environment variable is not set then the default path assumes that from the cwd there is a config/config.yaml file
         path = path or os.environ.get("CONFIG_PATH", "config/config.yaml")
@@ -17,6 +31,8 @@ def load_config(path=None):
 
     data_dir = Path(os.environ.get("DATASETS_TASKS_DATA", raw["data"]["data_dir"])).resolve()
     mlflow = raw.get("mlflow", {})
+    if train_start is None:
+        train_start = raw.get("training", {}).get("train_start")
 
     cfg = {
         "SEED": raw["general"]["seed"],
@@ -26,6 +42,7 @@ def load_config(path=None):
         "RAW": data_dir / "raw" / "retailrocket",
         "PROCESSED": data_dir / "processed",
         "KEEP_PROPERTIES": list(raw["data"]["keep_properties"]),
+        "TRAIN_START": _parse_train_start(train_start),
         "VALID_START": pd.Timestamp(raw["evaluation"]["valid_start"]),
         "TEST_START": pd.Timestamp(raw["evaluation"]["test_start"]),
         "DATA_END": pd.Timestamp(raw["evaluation"]["data_end"]),

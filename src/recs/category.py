@@ -15,13 +15,14 @@ def category_lookups(tree):
     return parent, root_of
 
 
-def category_tops(w, at, snapshot_at, depth_=30, *, props, parent, pop_days, cfg):
+def category_tops(w, at, snapshot_at, depth_=30, *, props, parent, pop_days, cfg, fit_events=None):
     '''Per category (and per parent category), the warm items most popular over the look-back before `at`.
     Categories are read as of `snapshot_at` (None = ⚠ the latest snapshot, Trap 1 only).'''
     POP_DAYS = pop_days
     EVENT_WEIGHT = cfg["EVENT_WEIGHT"]
     cat = asof("categoryid", snapshot_at, props=props) if snapshot_at is not None else latest("categoryid", props=props)
-    t = w.tr[w.tr.ts >= at - pd.Timedelta(days=POP_DAYS)] if POP_DAYS else w.tr
+    events = w.tr if fit_events is None else fit_events
+    t = events[events.ts >= at - pd.Timedelta(days=POP_DAYS)] if POP_DAYS else events
     score = pd.Series(EVENT_WEIGHT[t.ev.values]).groupby(t.itemid.values).sum()
     cp = pd.DataFrame({"itemid": score.index, "w": score.values, "cat": cat.reindex(score.index).fillna(-1).astype(int).values})
     cp["par"] = parent.reindex(cp.cat.values).fillna(-1).astype(int).values

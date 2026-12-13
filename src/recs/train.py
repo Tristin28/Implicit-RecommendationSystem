@@ -1,3 +1,4 @@
+import argparse
 from datetime import datetime, timezone
 from importlib.metadata import version
 import json
@@ -46,10 +47,10 @@ def _json_safe(value):
     return value
 
 
-def _window_summary(w, evaluation_events):
+def _window_summary(w, fit_events, evaluation_events):
     """Counts and segment shares reported for each notebook evaluation window."""
     return {
-        "training_events": len(w.tr),
+        "training_events": len(fit_events),
         "evaluation_events": evaluation_events,
         "active_visitors": w.n_active,
         "scored_visitors": len(w.vis),
@@ -60,10 +61,23 @@ def _window_summary(w, evaluation_events):
         "carted_or_bought_targets": w.tg.cart.sum(),
     }
 
+
+def _fitting_events(history, train_start, name):
+    events = history if train_start is None else history[history.ts >= train_start]
+    if events.empty:
+        raise ValueError(f"No fitting events in the {name} training window.")
+    return events
+
+
 def _run_training(cfg=None, *, output_dir=None):
     """Coordinate existing module functions; write outputs only when invoked."""
     if cfg is None:
         cfg = load_config()
+
+    train_start = cfg.get("TRAIN_START")
+    valid_start, test_start, data_end = cfg["VALID_START"], cfg["TEST_START"], cfg["DATA_END"]
+    if train_start is not None and train_start >= valid_start:
+        raise ValueError("Training start must precede the validation cutoff (VALID_START).")
 
     if output_dir is None:
         output_dir = os.environ.get("MODEL_DIR", cfg["MODEL_DIR"])
@@ -91,13 +105,17 @@ def _run_training(cfg=None, *, output_dir=None):
         ev["avail"] = at_event_time("available", props=props, ev=ev).astype(np.int8)
         durations["data_preparation_seconds"] = time.perf_counter() - stage_started
 
-        valid_start, test_start, data_end = cfg["VALID_START"], cfg["TEST_START"], cfg["DATA_END"]
         val_mask = (ev.ts >= valid_start) & (ev.ts < test_start)
         test_mask = (ev.ts >= test_start) & (ev.ts < data_end)
-        val = make_window(ev[ev.ts < valid_start], ev[val_mask], "validation")
-        test = make_window(ev[ev.ts < test_start], ev[test_mask], "test")
-        windows = {"validation": _window_summary(val, int(val_mask.sum())),
-                   "test": _window_summary(test, int(test_mask.sum()))}
+        val_history = ev[ev.ts < valid_start]
+        test_history = ev[ev.ts < test_start]
+        val_fit = _fitting_events(val_history, train_start, "validation")
+        test_fit = _fitting_events(test_history, train_start, "final")
+        # Full pre-cutoff histories define evaluation context, exclusions, and targets.
+        val = make_window(val_history, ev[val_mask], "validation")
+        test = make_window(test_history, ev[test_mask], "test")
+        windows = {"validation": _window_summary(val, val_fit, int(val_mask.sum())),
+                   "test": _window_summary(test, test_fit, int(test_mask.sum()))}
         holdout_sha256 = verify_holdout(test, cfg["HOLDOUT_SHA256"])
         snapshot_sha256 = frame_sha256(props[props.ts <= test_start])
 
@@ -105,7 +123,7 @@ def _run_training(cfg=None, *, output_dir=None):
         stage_started = time.perf_counter()
         val_rows = {}
         for days in cfg["POP_WINDOWS_DAYS"]:
-            pop = popularity(val.tr, valid_start, days, cfg=cfg)
+            pop = popularity(val_fit, valid_start, days, cfg=cfg)
             rec = recommend(val, [], pop, cfg=cfg)
             val_rows[f"popularity · {days or 'all'} days"] = evaluate(val, rec, cfg=cfg)[0]
         # max() preserves the notebook's first-in-configuration tie behaviour.
@@ -113,9 +131,9 @@ def _run_training(cfg=None, *, output_dir=None):
             cfg["POP_WINDOWS_DAYS"],
             key=lambda d: val_rows[f"popularity · {d or 'all'} days"]["recall@20"],
         )
-        pop_val = popularity(val.tr, valid_start, pop_days, cfg=cfg)
+        pop_val = popularity(val_fit, valid_start, pop_days, cfg=cfg)
         fit_started = time.perf_counter()
-        knn_val = fit_knn(val.tr, cfg=cfg)
+        knn_val = fit_knn(val_fit, cfg=cfg)
         durations["validation_knn_fit_seconds"] = time.perf_counter() - fit_started
         for wh in cfg["HISTORY_WEIGHTS"]:
             rec = recommend(val, knn_cands(val, knn_val, wh), pop_val, cfg=cfg)
@@ -128,9 +146,9 @@ def _run_training(cfg=None, *, output_dir=None):
         logger.info("Selected popularity window=%s days, history weight=%s", pop_days, w_hist)
 
         logger.info("Fitting test-cutoff popularity and item-kNN for the hybrid model")
-        pop_test = popularity(test.tr, test_start, pop_days, cfg=cfg)
+        pop_test = popularity(test_fit, test_start, pop_days, cfg=cfg)
         fit_started = time.perf_counter()
-        knn = fit_knn(test.tr, cfg=cfg)
+        knn = fit_knn(test_fit, cfg=cfg)
         durations["test_knn_fit_seconds"] = time.perf_counter() - fit_started
 
         logger.info("Building historical category context and inference lookups")
@@ -138,12 +156,12 @@ def _run_training(cfg=None, *, output_dir=None):
         parent, root_of = category_lookups(tree)
         base_val, _, _ = cf_plus_category(
             val, knn_val, pop_val, valid_start, valid_start,
-            props=props, parent=parent, pop_days=pop_days, w_hist=w_hist, cfg=cfg,
+            props=props, parent=parent, pop_days=pop_days, w_hist=w_hist, cfg=cfg, fit_events=val_fit,
         )
         val_rows["item-kNN + category context"] = evaluate(val, base_val, cfg=cfg)[0]
         rec, tops_test, cat_test = cf_plus_category(
             test, knn, pop_test, test_start, test_start,
-            props=props, parent=parent, pop_days=pop_days, w_hist=w_hist, cfg=cfg,
+            props=props, parent=parent, pop_days=pop_days, w_hist=w_hist, cfg=cfg, fit_events=test_fit,
         )
         selected_model = "item-kNN + category context"
         test_rows = {selected_model: evaluate(test, rec, cfg=cfg)[0]}
@@ -205,22 +223,28 @@ def _run_training(cfg=None, *, output_dir=None):
         "started_at_utc": started_at,
         "output_directory": output_dir,
         "config_path": Path(os.environ.get("CONFIG_PATH", "config/config.yaml")).resolve(),
-        "configuration": {key: cfg[key] for key in recorded_keys},
+        "configuration": {**{key: cfg[key] for key in recorded_keys}, "TRAIN_START": train_start},
         "selected_parameters": {
             "POP_DAYS": pop_days, "W_HIST": w_hist, "reserved_new_item_slots": 0,
         },
         "temporal_protocol": {
-            "validation_train": "ts < VALID_START",
+            "validation_train": "ts < VALID_START and (TRAIN_START is null or TRAIN_START <= ts)",
             "validation_evaluation": "VALID_START <= ts < TEST_START",
-            "test_train": "ts < TEST_START",
+            "test_train": "ts < TEST_START and (TRAIN_START is null or TRAIN_START <= ts)",
             "test_evaluation": "ts >= TEST_START and ts < DATA_END",
             "category_snapshot_at": test_start,
             "observed_event_start": ev.ts.min(),
             "observed_event_end": ev.ts.max(),
             "refit_on_test_events": False,
         },
+        "training_windows": {
+            "validation": {"effective_train_start": val_fit.ts.min(), "train_cutoff": valid_start},
+            "final": {"effective_train_start": test_fit.ts.min(), "train_cutoff": test_start},
+        },
         "fingerprints": {
             "events_sha256": frame_sha256(ev[ev.ts < data_end]),
+            "validation_fit_sha256": frame_sha256(val_fit),
+            "final_fit_sha256": frame_sha256(test_fit),
             "properties_sha256": frame_sha256(props),
             "holdout_sha256": holdout_sha256,
             "property_snapshot_sha256": snapshot_sha256,
@@ -266,12 +290,15 @@ def _run_training(cfg=None, *, output_dir=None):
     )
     return artefact_path
 
-def main():
+def main(argv=None):
     """Run the training process and handle exceptions."""
+    parser = argparse.ArgumentParser(description="Train the Retailrocket recommendation model.")
+    parser.add_argument("--train-start", metavar="YYYY-MM-DD", help="Include fitting events from this date onward.")
+    args = parser.parse_args(argv)
     load_dotenv()
     setup_logging(level=os.environ.get("LOG_LEVEL", "INFO"))
     try:
-        cfg = load_config()
+        cfg = load_config(train_start=args.train_start)
         with training_run(cfg) as run:
             artefact_path = _run_training(cfg)
             if run is not None:

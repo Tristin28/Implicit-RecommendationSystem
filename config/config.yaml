@@ -10,6 +10,9 @@ data:
 paths:
   model_dir: "models"
 
+training:
+  train_start: null
+
 evaluation:
   valid_start: "2015-08-21"
   test_start: "2015-09-04"

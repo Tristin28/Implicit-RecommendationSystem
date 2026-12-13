@@ -26,10 +26,12 @@ def recommend(w, cands, pop_items, n=None, *, cfg) -> pd.DataFrame:
     return pd.DataFrame({"visitor": w.vis.visitor.values[rows[s]], "itemid": items[s], "rank": rank[s]})
 
 
-def cf_plus_category(w, m, pop, at, snapshot_at, *, props, parent, pop_days, w_hist, cfg):
+def cf_plus_category(w, m, pop, at, snapshot_at, *, props, parent, pop_days, w_hist, cfg, fit_events=None):
     """Cell 18 composition with explicit property, category, and validation state."""
     W_HIST = w_hist
-    tops, cat = category_tops(w, at, snapshot_at, props=props, parent=parent, pop_days=pop_days, cfg=cfg)
+    tops, cat = category_tops(
+        w, at, snapshot_at, props=props, parent=parent, pop_days=pop_days, cfg=cfg, fit_events=fit_events,
+    )
     return recommend(w, knn_cands(w, m, W_HIST) + category_cands(w, tops, cat, parent=parent), pop, cfg=cfg), tops, cat
 
 

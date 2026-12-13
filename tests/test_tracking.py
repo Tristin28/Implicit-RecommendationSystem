@@ -77,7 +77,7 @@ def test_frame_fingerprint_matches_existing_csv_and_tracks_row_changes():
 
 def test_disabled_training_uses_existing_entry_point(monkeypatch, tmp_path):
     monkeypatch.setenv("MLFLOW_TRACKING_URI", " NoNe ")
-    monkeypatch.setattr(train, "load_config", lambda: load_config(CONFIG_PATH))
+    monkeypatch.setattr(train, "load_config", lambda **kwargs: load_config(CONFIG_PATH, **kwargs))
 
     def unexpected(*args, **kwargs):
         pytest.fail("Disabled tracking contacted MLflow")
@@ -92,7 +92,7 @@ def test_disabled_training_uses_existing_entry_point(monkeypatch, tmp_path):
         return tmp_path / "model.joblib"
 
     monkeypatch.setattr(train, "_run_training", run)
-    train.main()
+    train.main([])
     assert len(calls) == 1
 
 
@@ -193,6 +193,7 @@ def test_run_logging_and_model_parity(local_tracking, tmp_path, monkeypatch, sco
     selected = "item-kNN + category context"
     fingerprints = {name: "a" * 64 for name in (
         "events_sha256", "properties_sha256", "property_snapshot_sha256", "category_tree_sha256", "holdout_sha256",
+        "validation_fit_sha256", "final_fit_sha256",
     )}
     metrics = {
         "validation": {"popularity · 7 days": {"recall@20": 0.01}},
@@ -210,6 +211,10 @@ def test_run_logging_and_model_parity(local_tracking, tmp_path, monkeypatch, sco
         "model_version": path.stem, "selected_model": selected,
         "configuration": {**{name: cfg[name] for name in tracking.PARAMETERS}, "PSEUDONYM_KEY": marked_secret},
         "temporal_protocol": {"observed_event_start": "2015-05-03 00:00:00"},
+        "training_windows": {
+            "validation": {"effective_train_start": "2015-05-03 00:00:00", "train_cutoff": "2015-08-21 00:00:00"},
+            "final": {"effective_train_start": "2015-05-03 00:00:00", "train_cutoff": "2015-09-04 00:00:00"},
+        },
         "selected_parameters": {"POP_DAYS": 7, "W_HIST": 0.75},
         "dataset_sizes": {"event_rows": 300, "property_rows": 250, "category_rows": 20},
         "model_shape": {"training_visitors": 80},
@@ -228,9 +233,9 @@ def test_run_logging_and_model_parity(local_tracking, tmp_path, monkeypatch, sco
         metadata_path.write_text(json.dumps(train._json_safe(metadata)))
         return path
 
-    monkeypatch.setattr(train, "load_config", lambda: cfg)
+    monkeypatch.setattr(train, "load_config", lambda **kwargs: cfg)
     monkeypatch.setattr(train, "_run_training", fake_training)
-    train.main()
+    train.main([])
     assert len(calls) == 1
     run = client.get_run(calls[0])
     assert run.info.status == "FINISHED"
@@ -242,6 +247,10 @@ def test_run_logging_and_model_parity(local_tracking, tmp_path, monkeypatch, sco
     assert run.data.params["dataset/event_rows"] == "300"
     assert run.data.params["knn/training_visitors"] == "80"
     assert run.data.params["observed_event_start"] == "2015-05-03 00:00:00"
+    assert run.data.params["train_start"] == "None"
+    for window, bounds in metadata["training_windows"].items():
+        for name, value in bounds.items():
+            assert run.data.params[f"{window}/{name}"] == value
     assert run.data.metrics["validation/popularity_7_days/recall_20"] == 0.01
     assert run.data.metrics["holdout/item_knn_category_context/recall_20"] == score
     assert run.data.metrics["holdout/item_knn_category_context/recall_20_returning"] == 0.31
