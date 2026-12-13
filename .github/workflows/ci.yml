@@ -30,5 +30,6 @@ jobs:
           RETAILROCKET_PSEUDONYM_KEY: ${{ secrets.RETAILROCKET_PSEUDONYM_KEY }}
           CONFIG_PATH: config/config.yaml
           DATASETS_TASKS_DATA: data
+          MLFLOW_TRACKING_URI: "none"
           LOG_LEVEL: INFO
         run: make ci

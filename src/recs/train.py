@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-import hashlib
 from importlib.metadata import version
 import json
 import logging
@@ -16,7 +15,7 @@ from threadpoolctl import threadpool_limits
 
 from recs.category import category_lookups
 from recs.config import load_config
-from recs.data import load_category_tree, load_events, load_properties
+from recs.data import frame_sha256, load_category_tree, load_events, load_properties
 from recs.evaluation import evaluate
 from recs.models.knn import fit_knn, knn_cands
 from recs.models.popularity import popularity
@@ -26,6 +25,7 @@ from recs.serve import serving_tables
 from recs.window import make_window, verify_holdout, HoldoutChangedError
 from recs.logging_setup import setup_logging
 from recs.parity import check_batch_request_parity
+from recs.tracking import log_training_result, training_run
 
 
 logger = logging.getLogger(__name__)
@@ -46,10 +46,11 @@ def _json_safe(value):
     return value
 
 
-def _window_summary(w):
+def _window_summary(w, evaluation_events):
     """Counts and segment shares reported for each notebook evaluation window."""
     return {
         "training_events": len(w.tr),
+        "evaluation_events": evaluation_events,
         "active_visitors": w.n_active,
         "scored_visitors": len(w.vis),
         "returning_visitor_share": w.vis.returning.mean(),
@@ -75,8 +76,8 @@ def _run_training(cfg=None, *, output_dir=None):
     secret = os.environ.get("RETAILROCKET_PSEUDONYM_KEY")
     if not secret:
         raise ValueError("RETAILROCKET_PSEUDONYM_KEY must be set in the environment or .env file.")
-    cfg["PSEUDONYM_KEY"] = secret.encode()
-    del secret # Suggested by the AI and I agree, to avoid accidental logging of the secret key.
+    cfg = {**cfg, "PSEUDONYM_KEY": secret.encode()}
+    del secret
 
     np.random.seed(cfg["SEED"])
     durations = {}
@@ -91,11 +92,14 @@ def _run_training(cfg=None, *, output_dir=None):
         durations["data_preparation_seconds"] = time.perf_counter() - stage_started
 
         valid_start, test_start, data_end = cfg["VALID_START"], cfg["TEST_START"], cfg["DATA_END"]
-        val = make_window(ev[ev.ts < valid_start], ev[(ev.ts >= valid_start) & (ev.ts < test_start)], "validation",)
-        test = make_window(ev[ev.ts < test_start], ev[(ev.ts >= test_start) & (ev.ts < data_end)], "test")
-        windows = {"validation": _window_summary(val), "test": _window_summary(test)}
+        val_mask = (ev.ts >= valid_start) & (ev.ts < test_start)
+        test_mask = (ev.ts >= test_start) & (ev.ts < data_end)
+        val = make_window(ev[ev.ts < valid_start], ev[val_mask], "validation")
+        test = make_window(ev[ev.ts < test_start], ev[test_mask], "test")
+        windows = {"validation": _window_summary(val, int(val_mask.sum())),
+                   "test": _window_summary(test, int(test_mask.sum()))}
         holdout_sha256 = verify_holdout(test, cfg["HOLDOUT_SHA256"])
-        snapshot_sha256 = hashlib.sha256(props[props.ts <= test_start].to_csv(index=False).encode()).hexdigest()
+        snapshot_sha256 = frame_sha256(props[props.ts <= test_start])
 
         logger.info("Selecting popularity look-back and history weight on validation")
         stage_started = time.perf_counter()
@@ -216,10 +220,14 @@ def _run_training(cfg=None, *, output_dir=None):
             "refit_on_test_events": False,
         },
         "fingerprints": {
+            "events_sha256": frame_sha256(ev[ev.ts < data_end]),
+            "properties_sha256": frame_sha256(props),
             "holdout_sha256": holdout_sha256,
             "property_snapshot_sha256": snapshot_sha256,
-            "category_tree_sha256": hashlib.sha256(tree.to_csv(index=False).encode()).hexdigest(),
+            "category_tree_sha256": frame_sha256(tree),
         },
+        "dataset_sizes": {"event_rows": len(test.tr) + int(test_mask.sum()),
+                          "property_rows": len(props), "category_rows": len(tree)},
         "data_loading": {"events": ev_meta, "properties": prop_meta},
         "model_shape": {
             "training_visitors": knn.n_visitors, "items": len(knn.items),
@@ -263,7 +271,11 @@ def main():
     load_dotenv()
     setup_logging(level=os.environ.get("LOG_LEVEL", "INFO"))
     try:
-        artefact_path = _run_training()
+        cfg = load_config()
+        with training_run(cfg) as run:
+            artefact_path = _run_training(cfg)
+            if run is not None:
+                log_training_result(cfg, run.info.run_id, artefact_path)
         logger.info("Training completed successfully. Artefacts saved at: %s", artefact_path)
     except HoldoutChangedError as e:
         logger.error("%s", e)

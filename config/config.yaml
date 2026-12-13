@@ -39,3 +39,8 @@ plotting:
   ink: "#0b0b0b"
   muted: "#898781"
   grid: "#e1e0d9"
+
+mlflow:
+  tracking_uri: "http://localhost:5000"
+  experiment: "retailrocket-recs"
+  model_name: "retailrocket-recs"

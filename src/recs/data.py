@@ -11,6 +11,18 @@ import pyarrow.compute as pc
 EVENTS = ["view", "addtocart", "transaction"]  # stored as codes 0, 1, 2
 
 
+def frame_sha256(frame: pd.DataFrame) -> str:
+    """Hash the CSV serialization of the effective rows in their existing order."""
+    digest = hashlib.sha256()
+
+    class HashWriter:
+        def write(self, text):
+            digest.update(text.encode("utf-8"))
+
+    frame.to_csv(HashWriter(), index=False, lineterminator="\n")
+    return digest.hexdigest()
+
+
 def _prepare_directories(cfg):
     """Directory setup from notebook Section 0, cell 2, deferred until loading."""
     RAW, PROCESSED = cfg["RAW"], cfg["PROCESSED"]

@@ -16,6 +16,7 @@ def load_config(path=None):
         raw = yaml.safe_load(f)
 
     data_dir = Path(os.environ.get("DATASETS_TASKS_DATA", raw["data"]["data_dir"])).resolve()
+    mlflow = raw.get("mlflow", {})
 
     cfg = {
         "SEED": raw["general"]["seed"],
@@ -47,6 +48,9 @@ def load_config(path=None):
         "HOLDOUT_SHA256": raw["evaluation"]["holdout_sha256"],
         "GATE_METRIC": raw["evaluation"]["gate_metric"],
         "GATE_THRESHOLD": raw["evaluation"]["gate_threshold"],
+        "MLFLOW_TRACKING_URI": os.environ.get("MLFLOW_TRACKING_URI", mlflow.get("tracking_uri", "none")),
+        "MLFLOW_EXPERIMENT": mlflow.get("experiment", "retailrocket-recs"),
+        "MLFLOW_MODEL_NAME": mlflow.get("model_name", "retailrocket-recs"),
     }
 
     return cfg

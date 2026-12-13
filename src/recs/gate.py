@@ -1,6 +1,5 @@
 import json
 import logging
-import math
 import os
 from tempfile import TemporaryDirectory
 
@@ -8,19 +7,11 @@ from dotenv import load_dotenv
 
 from recs.config import load_config
 from recs.logging_setup import setup_logging
+from recs.quality import gate_passes, gate_settings
 from recs.train import _run_training
 from recs.window import HoldoutChangedError
 
 logger = logging.getLogger(__name__)
-
-def gate_passes(value, threshold):
-    if not math.isfinite(value) or not 0 <= value <= 1:
-        raise ValueError("Invalid metric value.")
-
-    if not math.isfinite(threshold) or not 0 <= threshold <= 1:
-        raise ValueError("Invalid gate threshold.")
-
-    return value >= threshold
 
 def main():
     load_dotenv()
@@ -31,16 +22,7 @@ def main():
     try:
         cfg = load_config()
 
-        metric = cfg["GATE_METRIC"]
-        threshold = float(cfg["GATE_THRESHOLD"])
-
-        if metric != "recall@20" or cfg["N_SLOTS"] != 20:
-            raise ValueError(
-                "The quality gate requires Recall@20."
-            )
-
-        if not math.isfinite(threshold) or not 0 <= threshold <= 1:
-            raise ValueError("Invalid gate threshold.")
+        metric, threshold = gate_settings(cfg)
 
         logger.info("Starting model quality gate")
 
