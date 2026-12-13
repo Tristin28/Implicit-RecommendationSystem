@@ -1,4 +1,4 @@
-"""Record the production training outputs and package the inference bundle."""
+"""Record experiment results and package the production inference bundle."""
 
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -11,10 +11,13 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
+from recs.data import frame_sha256
 from recs.quality import gate_passes, gate_settings
+from recs.window import holdout_fingerprint
 
 logger = logging.getLogger(__name__)
 PACKAGE_DIR = Path(__file__).resolve().parent
+INVESTIGATIONS_EXPERIMENT = "retailrocket-investigations"
 PARAMETERS = (
     "SEED", "N_JOBS", "VALID_START", "TEST_START", "DATA_END", "EVENT_WEIGHT", "N_SLOTS",
     "KNN_NEIGHBOURS", "MAX_ITEMS_PER_VISITOR", "POP_WINDOWS_DAYS", "HISTORY_WEIGHTS",
@@ -37,8 +40,18 @@ def git_lineage(directory=PACKAGE_DIR):
     return {"git_commit": commit, "git_dirty": str(dirty).lower()}
 
 
-@contextmanager
 def training_run(cfg):
+    return _tracked_run(cfg)
+
+
+def investigation_run(cfg, name):
+    return _tracked_run(
+        cfg, experiment_name=INVESTIGATIONS_EXPERIMENT, run_name=name, tags={"run_type": "investigation"},
+    )
+
+
+@contextmanager
+def _tracked_run(cfg, *, experiment_name=None, run_name=None, tags=None):
     uri = cfg["MLFLOW_TRACKING_URI"]
     if isinstance(uri, str) and uri.strip().lower() == "none":
         logger.info("MLflow tracking disabled")
@@ -50,9 +63,13 @@ def training_run(cfg):
     import mlflow
 
     mlflow.set_tracking_uri(uri.strip())
-    experiment = mlflow.set_experiment(cfg["MLFLOW_EXPERIMENT"])
-    tags = {**git_lineage(), "mlflow.source.git.repoURL": ""}
-    with mlflow.start_run(experiment_id=experiment.experiment_id, tags=tags, log_system_metrics=False) as run:
+    if experiment_name is None:
+        experiment_name = cfg["MLFLOW_EXPERIMENT"]
+    experiment = mlflow.set_experiment(experiment_name)
+    tags = {**git_lineage(), "mlflow.source.git.repoURL": "", **(tags or {})}
+    with mlflow.start_run(
+        experiment_id=experiment.experiment_id, run_name=run_name, tags=tags, log_system_metrics=False,
+    ) as run:
         yield run
 
 
@@ -64,6 +81,33 @@ def _named_metrics(values, prefix=""):
             yield from _named_metrics(value, f"{key}/")
         else:
             yield key, value
+
+
+def _log_metrics(values):
+    import mlflow
+
+    named_metrics = dict(_named_metrics(values))
+    finite = {name: value for name, value in named_metrics.items() if value is not None and math.isfinite(value)}
+    mlflow.log_metrics(finite, synchronous=True)
+    return {"undefined_metrics": json.dumps(sorted(named_metrics.keys() - finite.keys()))}
+
+
+def evaluation_cohort_fingerprints(window):
+    """Hash the scored seeds/targets using the holdout protocol, plus context and segment flags."""
+    return {
+        "evaluation_cohort_sha256": holdout_fingerprint(window),
+        "evaluation_visitors_sha256": frame_sha256(window.vis),
+        "evaluation_targets_sha256": frame_sha256(window.tg),
+        "evaluation_history_sha256": frame_sha256(window.hist),
+    }
+
+
+def log_investigation_result(*, params, metrics, fingerprints):
+    """Log aggregate diagnostics on the active investigation run."""
+    import mlflow
+
+    mlflow.log_params(params, synchronous=True)
+    mlflow.set_tags({**fingerprints, **_log_metrics(metrics)}, synchronous=True)
 
 
 def _log_model(artefact_path, model_name):
@@ -110,20 +154,18 @@ def log_training_result(cfg, run_id, artefact_path):
         params.update({f"{window}/{name}": counts[name] for name in SIZE_FIELDS})
     mlflow.log_params(params, synchronous=True)
 
-    named_metrics = dict(_named_metrics({
+    metric_tags = _log_metrics({
         "validation": metrics["validation"],
         "holdout": metrics["test"],
         "windows": metrics["windows"],
         "holdout_target_share_known_to_knn": metrics["test_target_share_known_to_knn"],
         "duration": metadata["durations"],
-    }))
-    finite = {name: value for name, value in named_metrics.items() if value is not None and math.isfinite(value)}
-    mlflow.log_metrics(finite, synchronous=True)
+    })
     tags = {
         **metadata["fingerprints"],
         "local_model_version": metadata["model_version"],
         "mlflow_run_id": run_id,
-        "undefined_metrics": json.dumps(sorted(named_metrics.keys() - finite.keys())),
+        **metric_tags,
     }
     metric, threshold = gate_settings(cfg)
     score = metrics["test"][metadata["selected_model"]][metric]

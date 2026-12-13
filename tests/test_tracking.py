@@ -17,6 +17,7 @@ from recs import tracking, train
 from recs.config import load_config
 from recs.data import frame_sha256
 from recs.serve import serve
+from recs.window import holdout_fingerprint, make_window
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "config.yaml"
 
@@ -127,6 +128,51 @@ def test_training_exception_marks_run_failed(local_tracking):
         with tracking.training_run(cfg) as run:
             raise RuntimeError("training error")
     assert client.get_run(run.info.run_id).info.status == "FAILED"
+
+
+def test_investigation_run_records_scored_cohort_in_separate_experiment(local_tracking):
+    cfg, client = local_tracking
+    historical = pd.DataFrame({
+        "visitor": [1, 2], "itemid": [10, 20], "ts": [cfg["VALID_START"]] * 2, "ev": [0, 0],
+    })
+    events = pd.DataFrame({
+        "visitor": [1, 1, 2, 2], "itemid": [11, 12, 21, 22],
+        "ts": cfg["TEST_START"] + pd.to_timedelta([0, 1, 0, 1], unit="h"), "ev": [0, 1, 0, 0],
+    })
+    full = make_window(historical, events, "test")
+    sample = make_window(historical, events[events.visitor == 1], "sample")
+    full_hash = holdout_fingerprint(full)
+    sample_fingerprints = tracking.evaluation_cohort_fingerprints(sample)
+
+    with tracking.training_run(cfg) as production:
+        pass
+    with tracking.investigation_run(cfg, "Synthetic split") as investigation:
+        tracking.log_investigation_result(
+            params={"evaluation_cohort": "sampled_visitors"},
+            metrics={"Random": {"recall@20": 0.5, "cold seed": float("nan")}},
+            fingerprints={"production_holdout_sha256": full_hash, **sample_fingerprints},
+        )
+
+    run = client.get_run(investigation.info.run_id)
+    experiment = client.get_experiment_by_name("retailrocket-investigations")
+    assert run.info.experiment_id == experiment.experiment_id
+    assert run.info.experiment_id != production.info.experiment_id
+    assert run.info.status == "FINISHED"
+    assert run.info.run_name == "Synthetic split"
+    assert run.data.params["evaluation_cohort"] == "sampled_visitors"
+    assert run.data.metrics == {"random/recall_20": 0.5}
+    assert json.loads(run.data.tags["undefined_metrics"]) == ["random/cold_seed"]
+    assert run.data.tags["run_type"] == "investigation"
+    assert run.data.tags["git_commit"] == tracking.git_lineage()["git_commit"]
+    assert run.data.tags["git_dirty"] == tracking.git_lineage()["git_dirty"]
+    assert run.data.tags["production_holdout_sha256"] == full_hash
+    assert run.data.tags["evaluation_cohort_sha256"] == holdout_fingerprint(sample) != full_hash
+    assert tracking.evaluation_cohort_fingerprints(full)["evaluation_cohort_sha256"] == full_hash
+    assert all(run.data.tags[key] == value for key, value in sample_fingerprints.items())
+    assert "gate_passed" not in run.data.tags
+    assert "model_uri" not in run.data.tags
+    assert not client.list_artifacts(run.info.run_id)
+    assert not client.search_registered_models()
 
 
 @pytest.mark.parametrize("score, passed", [(0.25, "true"), (0.24, "false")])
