@@ -23,7 +23,7 @@ from recs.models.popularity import popularity
 from recs.properties import at_event_time
 from recs.recommend import cf_plus_category, recommend
 from recs.serve import serving_tables
-from recs.window import make_window, holdout_fingerprint, verify_holdout, HoldoutChangedError
+from recs.window import make_window, verify_holdout, HoldoutChangedError
 from recs.logging_setup import setup_logging
 from recs.parity import check_batch_request_parity
 
@@ -94,7 +94,6 @@ def _run_training(cfg=None, *, output_dir=None):
         val = make_window(ev[ev.ts < valid_start], ev[(ev.ts >= valid_start) & (ev.ts < test_start)], "validation",)
         test = make_window(ev[ev.ts < test_start], ev[(ev.ts >= test_start) & (ev.ts < data_end)], "test")
         windows = {"validation": _window_summary(val), "test": _window_summary(test)}
-        holdout_sha256 = holdout_fingerprint(test)
         holdout_sha256 = verify_holdout(test, cfg["HOLDOUT_SHA256"])
         snapshot_sha256 = hashlib.sha256(props[props.ts <= test_start].to_csv(index=False).encode()).hexdigest()
 
@@ -124,15 +123,11 @@ def _run_training(cfg=None, *, output_dir=None):
         durations["validation_selection_seconds"] = time.perf_counter() - stage_started
         logger.info("Selected popularity window=%s days, history weight=%s", pop_days, w_hist)
 
-        logger.info("Fitting test-cutoff item-kNN and evaluating popularity and kNN")
+        logger.info("Fitting test-cutoff popularity and item-kNN for the hybrid model")
         pop_test = popularity(test.tr, test_start, pop_days, cfg=cfg)
         fit_started = time.perf_counter()
         knn = fit_knn(test.tr, cfg=cfg)
         durations["test_knn_fit_seconds"] = time.perf_counter() - fit_started
-        rec = recommend(test, [], pop_test, cfg=cfg)
-        test_rows = {"popularity": evaluate(test, rec, cfg=cfg)[0]}
-        rec = recommend(test, knn_cands(test, knn, w_hist), pop_test, cfg=cfg)
-        test_rows["item-kNN (co-occurrence)"] = evaluate(test, rec, cfg=cfg)[0]
 
         logger.info("Building historical category context and inference lookups")
         stage_started = time.perf_counter()
@@ -147,7 +142,7 @@ def _run_training(cfg=None, *, output_dir=None):
             props=props, parent=parent, pop_days=pop_days, w_hist=w_hist, cfg=cfg,
         )
         selected_model = "item-kNN + category context"
-        test_rows[selected_model] = evaluate(test, rec, cfg=cfg)[0]
+        test_rows = {selected_model: evaluate(test, rec, cfg=cfg)[0]}
         pos, top_leaf, top_par, pop_list = serving_tables(knn, tops_test, pop_test, cfg=cfg)
         serve_kwargs = {
             "knn": knn,
