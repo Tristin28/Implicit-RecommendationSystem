@@ -6,6 +6,8 @@ import pandas as pd
 from recs.properties import asof, at_event_time
 
 WEEK_FREQ = "W-SUN"
+PSI_REFERENCE_WEEKS = 4
+PSI_SMOOTHING = 1e-6
 
 
 def incomplete_boundary_weeks(weeks, timestamps):
@@ -33,12 +35,14 @@ def psi_by_week(root, *, views, wk, cfg):
         return pd.Series(index=weeks[known_views], dtype=float)
 
     mix = pd.crosstab(weeks[known_views], root[known_views], rownames=["week"], normalize="index")
-    reference_weeks = pd.period_range(freeze_week - 4, periods=4, freq=WEEK_FREQ)
+    reference_weeks = pd.period_range(
+        freeze_week - PSI_REFERENCE_WEEKS, periods=PSI_REFERENCE_WEEKS, freq=WEEK_FREQ,
+    )
     if not reference_weeks.isin(mix.index).all():
         return pd.Series(np.nan, index=mix.index)
 
     reference = mix.loc[reference_weeks].mean()
-    return ((mix - reference) * np.log((mix + 1e-6) / (reference + 1e-6))).sum(axis="columns")
+    return ((mix - reference) * np.log((mix + PSI_SMOOTHING) / (reference + PSI_SMOOTHING))).sum(axis="columns")
 
 
 def weekly_input_monitoring(ev, *, props, root_of, cfg) -> pd.DataFrame:

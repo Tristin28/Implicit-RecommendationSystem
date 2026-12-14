@@ -5,6 +5,7 @@ from importlib.metadata import version
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -44,14 +45,15 @@ def training_run(cfg):
     return _tracked_run(cfg)
 
 
-def investigation_run(cfg, name):
+def investigation_run(cfg, name, *, require_clean=False):
     return _tracked_run(
         cfg, experiment_name=INVESTIGATIONS_EXPERIMENT, run_name=name, tags={"run_type": "investigation"},
+        require_clean=require_clean,
     )
 
 
 @contextmanager
-def _tracked_run(cfg, *, experiment_name=None, run_name=None, tags=None):
+def _tracked_run(cfg, *, experiment_name=None, run_name=None, tags=None, require_clean=False):
     uri = cfg["MLFLOW_TRACKING_URI"]
     if isinstance(uri, str) and uri.strip().lower() == "none":
         logger.info("MLflow tracking disabled")
@@ -62,11 +64,17 @@ def _tracked_run(cfg, *, experiment_name=None, run_name=None, tags=None):
 
     import mlflow
 
+    if experiment_name == INVESTIGATIONS_EXPERIMENT and (mlflow.active_run() or os.environ.get("MLFLOW_RUN_ID")):
+        raise RuntimeError("Start the investigation without an active MLflow run or MLFLOW_RUN_ID.")
+    lineage = git_lineage()
+    if require_clean and (lineage["git_dirty"] != "false" or lineage["git_commit"] == "unknown"):
+        raise ValueError("An evidence run requires a clean Git working tree and a known commit.")
+
     mlflow.set_tracking_uri(uri.strip())
     if experiment_name is None:
         experiment_name = cfg["MLFLOW_EXPERIMENT"]
     experiment = mlflow.set_experiment(experiment_name)
-    tags = {**git_lineage(), "mlflow.source.git.repoURL": "", **(tags or {})}
+    tags = {**lineage, "mlflow.source.git.repoURL": "", **(tags or {})}
     with mlflow.start_run(
         experiment_id=experiment.experiment_id, run_name=run_name, tags=tags, log_system_metrics=False,
     ) as run:
@@ -83,12 +91,13 @@ def _named_metrics(values, prefix=""):
             yield key, value
 
 
-def _log_metrics(values):
+def _log_metrics(values, *, step=None):
     import mlflow
 
     named_metrics = dict(_named_metrics(values))
     finite = {name: value for name, value in named_metrics.items() if value is not None and math.isfinite(value)}
-    mlflow.log_metrics(finite, synchronous=True)
+    if finite:
+        mlflow.log_metrics(finite, step=step, synchronous=True)
     return {"undefined_metrics": json.dumps(sorted(named_metrics.keys() - finite.keys()))}
 
 
@@ -102,12 +111,14 @@ def evaluation_cohort_fingerprints(window):
     }
 
 
-def log_investigation_result(*, params, metrics, fingerprints):
+def log_investigation_result(*, params, metrics, fingerprints, weekly_metrics=()):
     """Log aggregate diagnostics on the active investigation run."""
     import mlflow
 
     mlflow.log_params(params, synchronous=True)
     mlflow.set_tags({**fingerprints, **_log_metrics(metrics)}, synchronous=True)
+    for step, values in weekly_metrics:
+        _log_metrics(values, step=step)
 
 
 def _log_model(artefact_path, model_name):

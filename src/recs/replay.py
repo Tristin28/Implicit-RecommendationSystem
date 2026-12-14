@@ -9,6 +9,7 @@ import pandas as pd
 from threadpoolctl import threadpool_limits
 
 from recs.category import category_cands, category_lookups, category_tops
+from recs.data import frame_sha256
 from recs.evaluation import evaluate
 from recs.models.knn import fit_knn, knn_cands
 from recs.models.popularity import popularity
@@ -16,13 +17,15 @@ from recs.monitoring import WEEK_FREQ, incomplete_boundary_weeks
 from recs.parity import check_batch_request_parity
 from recs.recommend import recommend
 from recs.serve import serving_tables
-from recs.window import holdout_fingerprint, make_window
+from recs.tracking import evaluation_cohort_fingerprints
+from recs.window import make_window
 
 # The original August validation selections, fixed for the retrospective replay.
 POP_DAYS = 14
 HISTORY_WEIGHT = 0.25
 METRICS = {"recall_at_20": "recall@20", "ndcg_at_20": "NDCG@20"}
 MODELS = ("knn", "hybrid")
+REPLAY_EVENT_COLUMNS = ["ts", "visitor", "ev", "itemid"]
 
 
 @dataclass(frozen=True)
@@ -188,17 +191,23 @@ def weekly_performance_replay(ev, *, props, tree, cfg) -> WeeklyReplay:
             else:
                 frozen_scores = _score_models(w, frozen, cfg=cfg)
 
+            cohort = evaluation_cohort_fingerprints(w)
             rows.append({
                 "evaluation_end_exclusive": evaluation_end,
                 "incomplete_boundary_week": boundary,
                 "evaluation_events": len(evaluation),
                 "evaluated_visitors": len(w.vis),
                 "evaluation_targets": len(w.tg),
-                "cohort_sha256": holdout_fingerprint(w),
+                "cohort_sha256": cohort.pop("evaluation_cohort_sha256"),
+                **cohort,
                 **{f"frozen_{key}": value for key, value in frozen_scores.items()},
                 **{f"refit_{key}": value for key, value in refit_scores.items()},
             })
-            fits.append({"used_by_frozen": first_week, **fit})
+            fits.append({
+                "used_by_frozen": first_week,
+                "fit_events_sha256": frame_sha256(w.tr[REPLAY_EVENT_COLUMNS]),
+                **fit,
+            })
             del fresh  # Retain only the frozen state when fitting the next week.
 
     weekly = pd.DataFrame(rows, index=weeks)
