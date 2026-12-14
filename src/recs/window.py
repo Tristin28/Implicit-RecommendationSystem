@@ -11,7 +11,8 @@ def make_window(tr: pd.DataFrame, te: pd.DataFrame, name: str) -> SimpleNamespac
     did before the window; target = every other item they view, cart or buy later in the window.'''
     te = te.sort_values(["visitor", "ts"], kind="stable")
     v, it = te.visitor.values, te.itemid.values
-    first = np.r_[True, v[1:] != v[:-1]]
+    first = np.ones(len(v), dtype=bool)
+    first[1:] = v[1:] != v[:-1]
     seed_of = pd.Series(it[first], index=v[first])
     hist = tr.loc[tr.visitor.isin(seed_of.index), ["visitor", "itemid"]].drop_duplicates()
     later = (~first) & (it != seed_of.reindex(v).values) & ~pd.Index(KEY(v, it)).isin(KEY(hist.visitor, hist.itemid))

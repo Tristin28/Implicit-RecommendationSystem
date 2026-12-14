@@ -8,6 +8,13 @@ from recs.properties import asof, at_event_time
 WEEK_FREQ = "W-SUN"
 
 
+def incomplete_boundary_weeks(weeks, timestamps):
+    """Flag weeks extending beyond the observed event-log span."""
+    if timestamps.empty:
+        return np.ones(len(weeks), dtype=bool)
+    return (weeks.start_time < timestamps.min()) | (weeks.end_time > timestamps.max())
+
+
 def psi_by_week(root, *, views, wk, cfg):
     """Compare known-root view mixes with the mean of four pre-freeze weekly mixes.
 
@@ -80,7 +87,5 @@ def weekly_input_monitoring(ev, *, props, root_of, cfg) -> pd.DataFrame:
 
     weekly["psi_event"] = psi_by_week(event_root, views=views, wk=week, cfg=cfg)
     weekly["psi_frozen"] = psi_by_week(frozen_root, views=views, wk=week, cfg=cfg)
-    weekly["incomplete_boundary_week"] = (
-        (weekly.index.start_time < ev.ts.min()) | (weekly.index.end_time > ev.ts.max())
-    )
+    weekly["incomplete_boundary_week"] = incomplete_boundary_weeks(weekly.index, ev.ts)
     return weekly
