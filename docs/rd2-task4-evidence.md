@@ -24,7 +24,7 @@ All three runs finished successfully and reported 1,000/1,000 exact batch-to-req
 | --- | --- | --- |
 | 1 | `88f164a4904a477e8d9ace70db64992d` | `9741f721f8cffb64e41159728db4fc1285add786` |
 | 2 | `cd89cdc85feb45dbbecfdfb9b1cab65a` | `8946577ebb2adeecb9c12e02db674e7edc9cdd50` |
-| 3 | `447e515ac41f466785c542beadf48472` | Pending transcription from the run's `git_commit` tag |
+| 3 | `447e515ac41f466785c542beadf48472` | `827596b063cf0b856699260e08cad2525d94f136` |
 
 All three runs recorded `git_dirty: false`.
 
@@ -117,5 +117,5 @@ Both investigations finished and recorded clean Git state and the original produ
 - Automated training, gate and API tests were reported passing (89 tests at the API integration stage); the serving Docker build, live recommendation and version 1 database logging were subsequently verified on the VM.
 - CI uses `MLFLOW_TRACKING_URI=none` explicitly because it is independent of the private tracking server. These automated gate executions are not recorded as remote MLflow runs. Deliberate production training and notebook investigations are tracked.
 - The custom registry CLI checks eligibility; it is not a server-wide access control policy. The failed Run 3 was absent from the registry. A captured CLI rejection for a registration attempt on Run 3 has not been supplied.
-- Transcribe the full Run 3 Git commit and, if needed, its effective fitting counts and fingerprints from MLflow. Preserve the terminal screenshots showing the alias movements and `/ready` outputs as supporting evidence. The latest GitHub Actions result should be verified separately.
+- Preserve the terminal screenshots showing the alias movements and `/ready` outputs as supporting evidence. The latest GitHub Actions result should be verified separately.
 - Model card attachment and peer review belong to RD2 Task 6 and are not claimed as completed here.

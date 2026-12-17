@@ -10,7 +10,7 @@ The deployed recommender combines item-kNN with category context and popularity-
 
 Monitoring category drift alone is insufficient: changes in the distribution of viewed categories do not necessarily correspond to changes in recommendation effectiveness. The monitoring plan must distinguish input changes from observed model performance and identify when refreshing the fitted model is warranted.
 
-The proposed policy is to monitor weekly, raise separate input-drift and model-quality alerts, and refit the model every Monday using available historical data. Confirmed catalogue reclassification also triggers an additional refit, without waiting for the next scheduled run. Retraining produces a candidate; it does not automatically replace the registered champion.
+The proposed policy is to monitor weekly, raise separate input-drift and model-quality alerts, and refit the model every Monday using available historical data. Alerts and confirmed catalogue reclassification prompt investigation rather than automatic additional retraining. An unscheduled refit is justified only when intervention is necessary before the next scheduled run. Retraining produces a candidate; it does not automatically replace the registered champion.
 
 This follows the original Task 14 notebook, Section 6, cell 28, which recommends weekly retraining, an alarm on known-target share and refitting after catalogue re-filing. The numerical alert thresholds below are project-level proposals informed by our own replay, not requirements imposed by the coursework or established commercial tolerances.
 
@@ -76,26 +76,28 @@ These are descriptive associations, recalculated from `weekly-combined.csv`. Kno
 
 Use complete Monday–Sunday periods. At the end of each week, calculate input statistics from validated available logs. Calculate known-target coverage, Recall@20 and NDCG@20 after the corresponding evaluation outcomes are available. The latter metrics are delayed outcome-based measurements, not immediate request-time signals. Missing or incomplete data must be flagged as unavailable, not interpreted as zero or as a successful monitoring check.
 
-Weekly monitoring matches the temporal resolution of the investigation. Monthly monitoring could miss deterioration for several weeks: the frozen hybrid lost 4.63 percentage points of recall between the first and third replay weeks. Daily monitoring might offer earlier warnings but has not been evaluated. Monitor catalogue updates separately when they become available, so confirmed re-filing does not need to wait until the weekly review.
+Monitor catalogue updates separately when they become available, so confirmed re-filing can be investigated without waiting until the weekly review.
 
 | Signal | Proposed alert condition | Evidence and response |
 |---|---|---|
 | As-of-event PSI | `>= 0.10` | This is the lower reference level illustrated in the original notebook and is crossed on 10 August in the replay. Inspect the frozen-category PSI, re-filing records and coverage before attributing the drift to demand. A PSI alert alone is not proof of model degradation. |
 | Frozen-category PSI | `>= 0.10` (same provisional drift-warning level) | Provides a warning of changes in browsing mix under the fixed mapping. It never crossed this level in the replay; its maximum in complete weeks was 0.0569. Its trend and coverage must still be inspected below the threshold. This level has not been validated as sensitive to browsing drift. |
 | Known-target coverage | `< 0.85` (85%) | The frozen policy first fell below 85% in the week beginning 20 July (81.73%). All ten complete weekly-refit results remained above 85%, with a minimum of approximately 85.38%. Investigate vocabulary ageing and initiate a fresh candidate fit if new eligible data are available. |
-| Hybrid Recall@20 | `< 0.25` (25%) | A provisional operational warning aligned numerically with the existing quality-gate minimum. The frozen hybrid first fell below it on 20 July (22.82%). Investigate and initiate a fresh candidate fit if new eligible data are available. This is not a weekly release gate: the weekly-refitted model also scored 24.36% that week, demonstrating that a warning does not necessarily mean refitting has failed. |
+| Hybrid Recall@20 | `< 0.25` (25%) | A provisional operational warning aligned numerically with the existing quality-gate minimum. The frozen hybrid first fell below it on 20 July (22.82%). Investigate the deterioration and determine whether an unscheduled refit is justified under Section 5. This is not a weekly release gate: the weekly-refitted model also scored 24.36% that week, demonstrating that a warning does not necessarily mean refitting has failed. |
 | NDCG@20 and supporting statistics | Review trends; no independent numerical threshold established | Review ranking deterioration, changes in the eligible-view coverage, cohort sizes and data quality alongside the primary alerts. The replay does not establish a justified independent NDCG@20 or data-coverage threshold. |
 
 The thresholds are deliberately simple initial operating rules, selected retrospectively from the available evidence. They are not statistically optimised cutoffs or stakeholder-approved service guarantees. Threshold crossings are interpreted using unrounded values. An alert is raised when a valid complete-week measurement meets its condition, and the owner records the affected model version, data window, observed values and investigation outcome.
 
 ## 5. Retraining policy
 
-The proposed retraining policy combines a weekly schedule with event- and performance-based triggers:
+The proposed retraining policy combines scheduled weekly refitting with investigation-driven unscheduled refitting:
 
 - **Scheduled:** Refit every Monday using the expanding history of eligible interactions strictly before the fitting cutoff, even if PSI is below its alert threshold. Retain the established model algorithm and configuration, including the 14-day popularity look-back and 0.25 history weight. Rebuild the fitted item-kNN, popularity and category-related inference state with permitted snapshots.
-- **Catalogue re-filing:** Trigger a refit after any confirmed category reassignment, processing related changes as a validated catalogue update batch rather than fitting once per individual record. This preserves Section 6's recommendation to refit after re-filing. Check the taxonomy and affected category features before fitting. The replay does not quantify the benefit or cost of additional event-triggered refits.
-- **Performance or vocabulary deterioration:** When a valid weekly Recall@20 or known-target coverage alert occurs, investigate promptly and initiate a new fit if eligible new data are available. If the scheduled weekly fit already incorporates those data, use that candidate rather than duplicating the fit. Do not repeatedly retrain on identical inputs merely because an alert persists.
-- **Input drift without confirmed re-filing or performance deterioration:** Investigate the cause; continue the weekly schedule. PSI alone does not authorise an unscheduled model replacement.
+- **Catalogue re-filing:** Investigate confirmed category reassignments as validated catalogue update batches. Initiate an unscheduled refit only if the investigation establishes that the changes warrant intervention before the next scheduled fit.
+- **Performance or vocabulary deterioration:** Investigate valid Recall@20 and known-target coverage alerts promptly. Initiate an unscheduled refit only when eligible new data are available and there is sufficient justification for intervening before the next scheduled fit. Avoid duplicate fits when the scheduled candidate already incorporates those data.
+- **Input drift:** Investigate the underlying cause using complementary monitoring statistics. PSI alone does not justify unscheduled retraining.
+
+The responsible engineer must document the investigation findings and justification for any unscheduled refit. Alerts do not automatically initiate retraining or model promotion.
 
 If validation fails, required data are missing, or no eligible candidate can be produced, keep the current champion and escalate to the model owner. Record the reason and review the issue rather than changing the gate to obtain a pass.
 
@@ -122,7 +124,7 @@ For future monitoring, attribute predictions and evaluation outcomes to the conc
 - Only ten complete weeks are available. Observed trends, correlations and proposed thresholds may not generalise; validate them on later independent periods before treating them as established service targets.
 - PSI monitors aggregate category proportions, not item co-occurrence drift. Its two series exclude unknown categories and cover different subsets of traffic. Known-target coverage measures item-kNN vocabulary membership, not complete hybrid candidate availability.
 - Recorded property snapshot times are available, but the dataset does not provide production arrival times. Live monitoring would require checking actual arrival completeness and outcome availability before calculating metrics or reacting to alerts.
-- Weekly refitting was compared against freezing; daily and drift-triggered strategies and the cost of extra refits were not evaluated. The proposed event-triggered extension remains unvalidated.
+- Weekly refitting was compared against freezing; daily and drift-triggered strategies were not evaluated. The effectiveness and computational cost of investigation-driven unscheduled refitting remain unvalidated.
 - This ADR specifies a policy. It does not claim that a scheduler, live drift alerting, continuous evaluation or automated retraining service has been implemented. Existing CI and registry checks remain unchanged.
 
 Review the thresholds and cadence when independent monitoring data become available, when catalogue or business conditions change materially, or when alerts prove consistently uninformative. Record the evidence and reasons for any revision in an ADR. Do not tune against the frozen release holdout to justify policy changes.

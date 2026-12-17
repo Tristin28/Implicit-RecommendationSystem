@@ -60,4 +60,5 @@ No explicit commercial minimum or acceptable regression tolerance is specified i
 - [Quality gate configuration](../../config/config.yaml)
 - Frozen holdout SHA-256: `b8bd4e5b5fb7d7d5cbf1a6aa5cc5dd1f911f7d330bde17f009fa04be1ce57559`
 - Task 3 experimental investigation commit: `7b0a3ed836b3a2cefadf02d94965fb710b28c05e`
-- MLflow run IDs: to be added following Task 4 tracking integration.
+- Task 3 MLflow run ID: `b535a0952aa64c4897a8525bb5ff14e5`
+- Tracked investigation Git commit: `49d9b076f21d797cd78539fd1a8b9a851c95a766`
