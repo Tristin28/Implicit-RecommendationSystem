@@ -40,6 +40,8 @@ Additional fingerprints and parameters are recorded in the source training run.
 | Recall@20 | 0.255888 | 0.011987 |
 | NDCG@20 | 0.147593 | 0.005083 |
 
+On average, the model retrieves 25.59% of each evaluated visitor's eligible future target products within its 20 recommendation slots, compared with 1.20% for the popularity baseline.
+
 The Task 3 hybrid investigation estimated a 95% bootstrap interval of [0.250719, 0.260945] for Recall@20.
 
 The model passes the quality gate of Recall@20 ≥ 0.25. NDCG@20 measures ranking quality.
