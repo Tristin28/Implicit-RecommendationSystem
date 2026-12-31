@@ -17,6 +17,8 @@ dependencies = [
     "joblib>=1.4",
     "kagglehub>=0.3",
     "networkx>=3.2",
+    "rdflib==7.6.0",
+    "pyshacl==0.40.2",
     "PyYAML>=6.0",
     "python-dotenv>=1.0",
     "mlflow-skinny==3.17.2"
@@ -50,6 +52,9 @@ line-length = 120
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
+
+[tool.setuptools.package-data]
+recs = ["retailrocket_category_exclusions.csv", "knowledge_shapes.ttl"]
 
 [project.scripts]
 recs-train = "recs.train:main"

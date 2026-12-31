@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := ci
 .NOTPARALLEL:
 
-.PHONY: install lint test validate gate build ci
+.PHONY: install lint test validate knowledge-gate gate build ci
 
 install:
 	python -m pip install -r requirements.txt -r requirements-serving.txt
@@ -16,6 +16,9 @@ test:
 validate:
 	recs-validate
 
+knowledge-gate:
+	python -m recs.knowledge_release verify knowledge/releases/kg-v1.0.json
+
 gate:
 	recs-gate
 
@@ -23,4 +26,4 @@ build:
 	docker compose build api
 
 # Run the CI checks in order; stop on the first failure.
-ci: lint test validate gate
+ci: lint test validate knowledge-gate gate
