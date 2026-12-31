@@ -68,7 +68,9 @@ git rev-parse HEAD
 MLFLOW_TRACKING_URI=none make ci
 ```
 
-CI runs lint, tests, data validation and the quality gate in that order. Automated CI checks explicitly disable tracking because the GitHub-hosted runner cannot directly reach the private tracking server. Normal training must keep tracking enabled; unavailable tracking is not silently disabled.
+CI runs lint, unit tests, data validation, the knowledge quality gate and the model quality gate in that order. The knowledge gate verifies the pinned Retailrocket catalogue against the release manifest on every CI run. The separate model gate requires Recall@20 of at least 0.25 on the frozen holdout. See [ADR-0002](docs/adr/0002-knowledge-layer-representation.md) for the knowledge release commands.
+
+Automated CI checks disable tracking because the GitHub-hosted runner cannot directly reach the private tracking server. Normal training requires tracking. An unreachable tracking server raises an error.
 
 Run full-history production training from a clean Git working tree:
 

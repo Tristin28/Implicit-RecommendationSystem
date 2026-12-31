@@ -1,0 +1,159 @@
+from dataclasses import replace
+from hashlib import sha256
+import json
+
+import pandas as pd
+import pytest
+
+from recs import knowledge_release as release
+from recs.knowledge import load_knowledge
+
+
+@pytest.fixture
+def release_input(tmp_path, monkeypatch):
+    monkeypatch.delenv("RECS_KNOWLEDGE_REPORT", raising=False)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    files = {
+        "category_tree.csv": "categoryid,parentid\n20,10\n10,\n",
+        "item_properties_part1.csv": "timestamp,itemid,property,value\n0,1,categoryid,10\n1000,1,categoryid,999\n",
+        "item_properties_part2.csv": "timestamp,itemid,property,value\n2000,1,categoryid,20\n0,1,available,0\n",
+    }
+    for name, value in files.items():
+        (raw / name).write_text(value)
+    cfg = {"RAW": raw, "PROCESSED": tmp_path / "processed", "KAGGLE_HANDLE": "original-model-config"}
+    pinned = {name: sha256(value.encode()).hexdigest() for name, value in files.items()}
+    register = b"ts,itemid,prop,value,reason\n1970-01-01 00:00:01,1,categoryid,999,documented\n"
+    monkeypatch.setattr(release, "SOURCE_SHA256", pinned)
+    monkeypatch.setattr(release, "read_exclusion_register", lambda: register)
+    monkeypatch.setattr(release, "load_config", lambda: cfg)
+    monkeypatch.setattr(release, "SNAPSHOT_CUTOFF", "1970-01-01T00:00:01Z")
+    monkeypatch.setattr(release, "SNAPSHOT_ITEMS", [1])
+    return cfg
+
+
+def _check_fixture_temporal_answers(knowledge):
+    observed = [list(knowledge.category_at(1, f"1970-01-01T00:00:0{seconds}Z")) for seconds in range(3)]
+    expected = [[10, "resolved"], [None, "unresolved"], [20, "resolved"]]
+    return {"temporal_fixture": {"expected": expected, "observed": observed, "passed": observed == expected}}
+
+
+def test_prepare_and_verify_reconstruct_the_same_manifest_with_one_load_each(release_input, monkeypatch, tmp_path):
+    loads = []
+    identities = []
+    validate_catalogue = release.validate_catalogue
+    component_fingerprints = release.component_fingerprints
+
+    def checked_competencies(knowledge):
+        identities.append(id(knowledge))
+        return _check_fixture_temporal_answers(knowledge)
+
+    def checked_load(cfg, **kwargs):
+        assert cfg["KAGGLE_HANDLE"] == release.DATASET
+        knowledge = load_knowledge(cfg, **kwargs)
+        loads.append(id(knowledge))
+        return knowledge
+
+    def checked_validation(knowledge, **kwargs):
+        identities.append(id(knowledge))
+        return validate_catalogue(knowledge, **kwargs)
+
+    def checked_fingerprints(knowledge):
+        identities.append(id(knowledge))
+        return component_fingerprints(knowledge)
+
+    monkeypatch.setattr(release, "load_knowledge", checked_load)
+    monkeypatch.setattr(release, "competency_results", checked_competencies)
+    monkeypatch.setattr(release, "validate_catalogue", checked_validation)
+    monkeypatch.setattr(release, "component_fingerprints", checked_fingerprints)
+    manifest_path = tmp_path / "manifest.json"
+    report_path = tmp_path / "report.json"
+    assert release.main(["prepare", str(manifest_path), "--release", "fixture"]) == 0
+    manifest = release.read_manifest(manifest_path)
+    assert manifest["counts"] == {"taxonomy": 2, "accepted_history": 3, "applied_exclusions": 1}
+    assert manifest["integrity"]["snapshot_links"] == 0
+    assert manifest["integrity"]["shacl"] == "passed"
+    assert "timing_seconds" not in manifest
+
+    # Rebuild from source with no processed cache.
+    for path in release_input["PROCESSED"].iterdir():
+        path.unlink()
+    assert release.main(["verify", str(manifest_path), "--report", str(report_path)]) == 0
+    assert json.loads(report_path.read_text())["manifest"] == manifest
+    assert len(loads) == 2
+    assert identities == [loads[0]] * 3 + [loads[1]] * 3
+
+
+def test_fingerprints_pin_table_content_but_ignore_input_order(release_input):
+    knowledge = load_knowledge(
+        release_input, exclusion_register=release.read_exclusion_register(), require_all_reviewed=True
+    )
+    expected = release.component_fingerprints(knowledge)
+    columns = list(reversed(knowledge.properties.columns))
+    timestamps = pd.to_datetime(knowledge.properties["ts"], utc=True).dt.tz_convert("Europe/Malta")
+    reordered = replace(
+        knowledge, taxonomy=knowledge.taxonomy.iloc[::-1],
+        properties=knowledge.properties.assign(ts=timestamps).iloc[::-1][columns],
+    )
+    assert release.component_fingerprints(reordered) == expected
+
+    for field, frame, component in [
+        ("taxonomy", knowledge.taxonomy.assign(parentid=knowledge.taxonomy["parentid"].fillna(20)), "taxonomy"),
+        ("properties", knowledge.properties.assign(value=knowledge.properties["value"] + 1), "accepted_history"),
+        ("excluded_observations", knowledge.excluded_observations.assign(reason="edited"), "applied_exclusions"),
+    ]:
+        changed = release.component_fingerprints(replace(knowledge, **{field: frame}))
+        assert [key for key in changed if changed[key] != expected[key]] == [component]
+
+
+def test_locally_supplied_source_mismatch_fails_before_load_or_manifest(release_input, monkeypatch, tmp_path, caplog):
+    path = release_input["RAW"] / "category_tree.csv"
+    path.write_text(path.read_text() + "\n")
+    monkeypatch.setattr(release, "load_knowledge", lambda *args, **kwargs: pytest.fail("Used unverified data"))
+    manifest = tmp_path / "manifest.json"
+    assert release.main(["prepare", str(manifest), "--release", "fixture"]) == 1
+    assert "category_tree.csv: source SHA-256 mismatch" in caplog.text
+    assert not manifest.exists()
+
+
+def test_missing_pinned_source_fails(release_input, monkeypatch):
+    (release_input["RAW"] / "category_tree.csv").unlink()
+
+    monkeypatch.setattr(release, "get_raw", lambda filename, cfg: cfg["RAW"] / filename)
+    with pytest.raises(FileNotFoundError, match="category_tree.csv"):
+        release.validate_release(release_input, "fixture")
+
+
+def test_unexpected_integrity_error_fails_gate_even_when_raw_hash_matches(release_input, tmp_path, caplog):
+    path = release_input["RAW"] / "item_properties_part2.csv"
+    path.write_text(path.read_text().replace("categoryid,20", "categoryid,998"))
+    release.SOURCE_SHA256[path.name] = sha256(path.read_bytes()).hexdigest()
+    assert release.main(["prepare", str(tmp_path / "manifest.json"), "--release", "fixture"]) == 1
+    assert "unexpected category references" in caplog.text
+
+
+def test_shacl_failure_propagates_without_preparing_release(release_input, monkeypatch, tmp_path, caplog):
+    def failed_validation(*args, **kwargs):
+        raise ValueError("Dated observations failed SHACL validation")
+
+    monkeypatch.setattr(release, "competency_results", _check_fixture_temporal_answers)
+    monkeypatch.setattr(release, "validate_catalogue", failed_validation)
+    manifest = tmp_path / "manifest.json"
+    report = tmp_path / "report.json"
+    assert release.main(["prepare", str(manifest), "--release", "fixture", "--report", str(report)]) == 1
+    assert "failed SHACL validation" in caplog.text
+    assert not manifest.exists()
+    assert not report.exists()
+
+
+def test_verify_rejects_a_mismatching_component_even_with_a_valid_manifest_digest(release_input, monkeypatch, tmp_path):
+    monkeypatch.setattr(release, "competency_results", _check_fixture_temporal_answers)
+    path = tmp_path / "manifest.json"
+    assert release.main(["prepare", str(path), "--release", "fixture"]) == 0
+    original = release.read_manifest(path)
+    altered = {key: value for key, value in original.items() if key != "release_sha256"}
+    altered["component_sha256"]["taxonomy"] = "0" * 64
+    altered["release_sha256"] = release._manifest_fingerprint(altered)
+    path.write_text(json.dumps(altered))
+    assert release.main(["verify", str(path)]) == 1
+    assert release.read_manifest(path) == altered

@@ -1,0 +1,53 @@
+@prefix rr: <https://example.org/retailrocket/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+rr:CategoryShape a sh:NodeShape ;
+    sh:targetClass skos:Concept ;
+    sh:targetSubjectsOf skos:broader ;
+    sh:class skos:Concept ;
+    sh:property [
+        sh:path skos:broader ;
+        sh:maxCount 1 ;
+        sh:class skos:Concept
+    ] .
+
+rr:ItemShape a sh:NodeShape ;
+    sh:targetClass rr:Item ;
+    sh:targetSubjectsOf rr:categoryAsOf ;
+    sh:class rr:Item ;
+    sh:property [
+        sh:path rr:categoryAsOf ;
+        sh:maxCount 1 ;
+        sh:class skos:Concept
+    ] .
+
+rr:ObservationShape a sh:NodeShape ;
+    sh:targetClass rr:CategoryObservation, rr:AvailabilityObservation ;
+    sh:property [
+        sh:path rr:observedItem ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:nodeKind sh:IRI
+    ] ;
+    sh:property [
+        sh:path rr:observedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:dateTime
+    ] .
+
+rr:CategoryObservationShape a sh:NodeShape ;
+    sh:targetClass rr:CategoryObservation ;
+    sh:property [
+        sh:path rr:recordedValue ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class skos:Concept
+    ] .
+
+rr:AvailabilityObservationShape a sh:NodeShape ;
+    sh:targetClass rr:AvailabilityObservation ;
+    sh:property [
+        sh:path rr:recordedValue ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( 0 1 )
+    ] .
