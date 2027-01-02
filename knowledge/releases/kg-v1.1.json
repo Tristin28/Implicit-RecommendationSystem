@@ -1,0 +1,149 @@
+{
+  "competency_questions": {
+    "cq1": {
+      "expected": [
+        [
+          1629,
+          "resolved"
+        ],
+        [
+          424,
+          "resolved"
+        ]
+      ],
+      "observed": [
+        [
+          1629,
+          "resolved"
+        ],
+        [
+          424,
+          "resolved"
+        ]
+      ],
+      "passed": true
+    },
+    "cq2": {
+      "expected": [
+        482,
+        578,
+        917,
+        1338,
+        1374
+      ],
+      "observed": [
+        482,
+        578,
+        917,
+        1338,
+        1374
+      ],
+      "passed": true
+    },
+    "cq3": {
+      "expected": {
+        "same_category": [
+          166861,
+          191581,
+          312904
+        ],
+        "sibling_categories": [
+          355424,
+          356024,
+          436686
+        ]
+      },
+      "observed": {
+        "same_category": [
+          166861,
+          191581,
+          312904
+        ],
+        "sibling_categories": [
+          355424,
+          356024,
+          436686
+        ]
+      },
+      "passed": true
+    },
+    "cq4": {
+      "expected": {
+        "available": [
+          126993,
+          191581
+        ],
+        "unavailable": [
+          312904
+        ],
+        "unknown": [
+          166861
+        ]
+      },
+      "observed": {
+        "available": [
+          126993,
+          191581
+        ],
+        "unavailable": [
+          312904
+        ],
+        "unknown": [
+          166861
+        ]
+      },
+      "passed": true
+    }
+  },
+  "component_sha256": {
+    "accepted_history": "47fd41fe3f18f3371b710c87cc88e298c2f989a507e2ea35705e9f2cc420c481",
+    "applied_exclusions": "e3b51fb7ab2999fceab5d2c37ae6d63dd2ef6b218d052c17840c89b94c6a5c20",
+    "taxonomy": "462ceca5e363d53f53954a5fcabe36467abbc8ee50650a24397aa927eb1d4e68"
+  },
+  "counts": {
+    "accepted_history": 2291686,
+    "applied_exclusions": 167,
+    "taxonomy": 1669
+  },
+  "dataset": "retailrocket/ecommerce-dataset/versions/2",
+  "exclusion_register": {
+    "file": "retailrocket_category_exclusions.csv",
+    "sha256": "039e339f33b7ed9dc45db2507751ca19bddc88faa8b5ea80c7f3d5b7ab645ec2"
+  },
+  "format": "retailrocket-knowledge-v1",
+  "integrity": {
+    "availability_observations": 1503639,
+    "batch_size": 25000,
+    "batches": 92,
+    "categories": 1669,
+    "category_observations": 788047,
+    "excluded_observations": 167,
+    "nominated_items": [
+      100,
+      10000,
+      126993,
+      166861,
+      72
+    ],
+    "shacl": "passed",
+    "snapshot_cutoff": "2015-07-06T00:00:00Z",
+    "snapshot_items": 4,
+    "snapshot_links": 2,
+    "source_and_global_tabular_checks": "passed"
+  },
+  "properties": [
+    "categoryid",
+    "available"
+  ],
+  "release": "kg-v1.1",
+  "release_sha256": "354855bfa5ab57fea4ca108e4b1d849ddf56fabec7bd11873909dec17cef39ea",
+  "source_sha256": {
+    "category_tree.csv": "94e865eb0a3d48cbbfe3b79079018dd92509315c88f5fd8d00d0b4b5af434f5b",
+    "item_properties_part1.csv": "30aad5aeca58b2dc27dcc73e1708565f5818e45adb3eb57401f91e87355b0b81",
+    "item_properties_part2.csv": "d5e7d1a91dc40f522aeb596b267e6c87d8aed689a7192d12369cfb165eb987e5"
+  },
+  "taxonomy_change": {
+    "file": "kg-v1.1-taxonomy.csv",
+    "sha256": "264364e0be34ee4260351987172834c5d34dea205a675089d8bf2295101d30ef"
+  }
+}

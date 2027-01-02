@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from recs import knowledge_release as release
-from recs.knowledge import load_knowledge
+from recs.knowledge import apply_taxonomy_change, load_knowledge
 
 
 @pytest.fixture
@@ -157,3 +157,76 @@ def test_verify_rejects_a_mismatching_component_even_with_a_valid_manifest_diges
     path.write_text(json.dumps(altered))
     assert release.main(["verify", str(path)]) == 1
     assert release.read_manifest(path) == altered
+
+
+def _change(category, original, new):
+    return f"categoryid,expected_parentid,new_parentid\n{category},{original},{new}\n".encode()
+
+
+def test_taxonomy_change_copies_the_source_and_checks_the_old_parent(release_input):
+    original = load_knowledge(release_input, exclusion_register=release.read_exclusion_register()).taxonomy
+    before = original.copy()
+    changed = apply_taxonomy_change(original, _change(20, 10, 30))
+    assert changed.set_index("categoryid").at[20, "parentid"] == 30
+    pd.testing.assert_frame_equal(original, before)
+    with pytest.raises(ValueError, match="expected original parent 21, found 10"):
+        apply_taxonomy_change(original, _change(20, 21, 30))
+
+
+@pytest.mark.parametrize(("new_parent", "error"), [
+    (999999, "Unexpected taxonomy parent reference"),
+    (20, "Unexpected cycle"),
+])
+def test_invalid_proposal_fails_the_gate_before_queries_or_fingerprints(
+    release_input, monkeypatch, tmp_path, caplog, new_parent, error,
+):
+    monkeypatch.setattr(release, "competency_results", lambda _: pytest.fail("Queried invalid knowledge"))
+    monkeypatch.setattr(release, "component_fingerprints", lambda _: pytest.fail("Fingerprinted invalid knowledge"))
+    change = tmp_path / "simulation.csv"
+    change.write_bytes(_change(20, 10, new_parent))
+    report = tmp_path / "report.json"
+    assert release.main([
+        "check-proposal", "--release", "fixture", "--taxonomy-change", str(change), "--report", str(report),
+    ]) == 1
+    assert error in caplog.text
+    assert not report.exists()
+
+
+def test_reconstruct_both_versions_with_unchanged_original_inputs(release_input, monkeypatch, tmp_path):
+    monkeypatch.setattr(release, "competency_results", _check_fixture_temporal_answers)
+    tree = release_input["RAW"] / "category_tree.csv"
+    tree.write_bytes(tree.read_bytes() + b"30,\n")
+    release.SOURCE_SHA256[tree.name] = sha256(tree.read_bytes()).hexdigest()
+    original_bytes = tree.read_bytes()
+    original_path, revised_path = tmp_path / "original.json", tmp_path / "revised.json"
+    change, report = tmp_path / "simulation.csv", tmp_path / "run.json"
+    change.write_bytes(_change(20, 10, 30))
+    assert release.main(["prepare", str(original_path), "--release", "original"]) == 0
+    assert release.main([
+        "prepare", str(revised_path), "--release", "revised", "--taxonomy-change", str(change),
+    ]) == 0
+    original_manifest = original_path.read_bytes()
+    original, revised = map(release.read_manifest, (original_path, revised_path))
+    assert "taxonomy_change" not in original
+    assert revised["taxonomy_change"] == {"file": change.name, "sha256": sha256(change.read_bytes()).hexdigest()}
+    for key in ("source_sha256", "exclusion_register", "competency_questions", "counts"):
+        assert original[key] == revised[key]
+    assert original["release_sha256"] != revised["release_sha256"]
+    for component in ("taxonomy", "accepted_history", "applied_exclusions"):
+        assert (original["component_sha256"][component] != revised["component_sha256"][component]) == (
+            component == "taxonomy"
+        )
+    for path, manifest, parent in ((revised_path, revised, 30), (original_path, original, 10), (revised_path, revised, 30)):
+        assert release.main(["verify", str(path), "--inspect-category", "20", "--report", str(report)]) == 0
+        observed = json.loads(report.read_bytes())
+        assert observed["manifest"] == manifest
+        assert observed["inspected_category"] == {"categoryid": 20, "parentid": parent}
+    assert tree.read_bytes() == original_bytes
+    assert original_path.read_bytes() == original_manifest
+
+    # A byte change with identical semantic content still invalidates the release.
+    change.write_bytes(change.read_bytes().replace(b"\n", b"\r\n"))
+    assert release.main(["verify", str(revised_path)]) == 1
+    change.unlink()
+    assert release.main(["verify", str(revised_path)]) == 1
+    assert release.main(["verify", str(tmp_path / "missing.json")]) == 1

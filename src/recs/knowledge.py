@@ -1,5 +1,6 @@
 """Build cutoff-specific RDF snapshots from Retailrocket catalogue observations."""
 
+from csv import reader
 from dataclasses import dataclass
 from importlib.resources import files
 from io import BytesIO
@@ -169,8 +170,12 @@ def build_knowledge(properties, taxonomy, *, known_exclusions) -> CatalogueKnowl
     if categories.isna().any() or categories.duplicated().any() or not pd.api.types.is_integer_dtype(categories):
         raise ValueError("Taxonomy category IDs must be unique integers.")
     edges = taxonomy.dropna(subset=["parentid"])
-    if not edges["parentid"].isin(categories).all():
-        raise ValueError("Unexpected taxonomy parent reference outside the category collection.")
+    missing_parents = edges.loc[~edges["parentid"].isin(categories)]
+    if not missing_parents.empty:
+        raise ValueError(
+            "Unexpected taxonomy parent reference outside the category collection: "
+            f"{missing_parents.head().to_dict('records')}"
+        )
     _check_category_cycles(edges.itertuples(index=False, name=None))
 
     properties = properties[OBSERVATION]
@@ -205,12 +210,35 @@ def read_exclusion_register() -> bytes:
     return files("recs").joinpath("retailrocket_category_exclusions.csv").read_bytes()
 
 
-def load_knowledge(cfg, *, exclusion_register=None, require_all_reviewed=False) -> CatalogueKnowledge:
+def apply_taxonomy_change(taxonomy, change: bytes) -> pd.DataFrame:
+    """Apply one simulated parent reassignment to a copy of the source taxonomy."""
+    header = ["categoryid", "expected_parentid", "new_parentid"]
+    rows = list(reader(change.decode("utf-8").splitlines(), strict=True))
+    if len(rows) != 2 or rows[0] != header or len(rows[1]) != len(header):
+        raise ValueError(f"Taxonomy change must contain {','.join(header)} and exactly one row.")
+    if any(not field.isascii() or not field.isdecimal() or int(field) > 2**31 - 1 for field in rows[1]):
+        raise ValueError("Taxonomy change identifiers must be nonnegative int32 values.")
+    category, expected_parent, new_parent = map(int, rows[1])
+    match = taxonomy["categoryid"].eq(category)
+    parents = taxonomy.loc[match, "parentid"]
+    if len(parents) != 1:
+        raise ValueError(f"Taxonomy change requires exactly one row for category {category}.")
+    current = parents.iloc[0]
+    if pd.isna(current) or current != expected_parent:
+        raise ValueError(f"Category {category} expected original parent {expected_parent}, found {current}.")
+    changed = taxonomy.copy()
+    changed.loc[match, "parentid"] = new_parent
+    return changed
+
+
+def load_knowledge(cfg, *, exclusion_register=None, require_all_reviewed=False, taxonomy_change=None) -> CatalogueKnowledge:
     """Load the Retailrocket knowledge inputs, verifying any reused property cache against the source CSVs."""
     properties, _ = load_properties(
         {**cfg, "KEEP_PROPERTIES": list(PROPERTY_NAMES)}, verify_cache=True, validate_source=True
     )
     taxonomy = load_category_tree(cfg, validate_source=True)
+    if taxonomy_change is not None:
+        taxonomy = apply_taxonomy_change(taxonomy, taxonomy_change)
     if exclusion_register is None:
         exclusion_register = read_exclusion_register()
     exclusions = pd.read_csv(BytesIO(exclusion_register), parse_dates=["ts"])
