@@ -17,7 +17,7 @@ validate:
 	recs-validate
 
 knowledge-gate:
-	python -m recs.knowledge_release check-proposal --release kg-v1.1 --taxonomy-change knowledge/releases/kg-v1.1-taxonomy.csv
+	python -m recs.knowledge_release verify knowledge/releases/kg-v1.1.json
 
 gate:
 	recs-gate

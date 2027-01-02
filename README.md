@@ -70,6 +70,15 @@ MLFLOW_TRACKING_URI=none make ci
 
 CI runs lint, unit tests, data validation, the knowledge quality gate and the model quality gate in that order. The knowledge gate verifies the pinned Retailrocket catalogue against the release manifest on every CI run. The separate model gate requires Recall@20 of at least 0.25 on the frozen holdout. See [ADR-0002](docs/adr/0002-knowledge-layer-representation.md) for the knowledge release commands.
 
+The Stage 5 knowledge gate verifies `kg-v1.1`, which uses a simulated taxonomy reassignment stored as one version-controlled CSV row. To reconstruct either version in the same checkout, select its manifest:
+
+```bash
+python -m recs.knowledge_release verify knowledge/releases/kg-v1.0.json --inspect-category 342
+python -m recs.knowledge_release verify knowledge/releases/kg-v1.1.json --inspect-category 342
+```
+
+Verification requires the exact Retailrocket v2 source files and any change file named by the selected manifest. Item-level RDF is constructed on demand. The production model gate continues to use the original taxonomy.
+
 Automated CI checks disable tracking because the GitHub-hosted runner cannot directly reach the private tracking server. Normal training requires tracking. An unreachable tracking server raises an error.
 
 Run full-history production training from a clean Git working tree:
