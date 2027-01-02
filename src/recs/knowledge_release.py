@@ -126,13 +126,30 @@ def _peak_rss_bytes():
     return peak if sys.platform == "darwin" else peak * 1024
 
 
-def validate_release(cfg, release, *, expected_manifest=None):
+def _recorded_change_path(manifest_path, manifest):
+    if "taxonomy_change" not in manifest:
+        return None
+    change = manifest["taxonomy_change"]
+    if not isinstance(change, dict) or set(change) != {"file", "sha256"}:
+        raise ValueError("Knowledge manifest must identify its taxonomy change file and SHA-256.")
+    name = change["file"]
+    if not isinstance(name, str) or Path(name).name != name or Path(name).suffix != ".csv":
+        raise ValueError("The taxonomy change must be a CSV next to the release manifest.")
+    return manifest_path.with_name(name)
+
+
+def validate_release(cfg, release, *, expected_manifest=None, taxonomy_change=None, inspect_category=None):
     """Verify sources once, then use one catalogue for competencies, integrity and the manifest."""
     started = perf_counter()
     cfg = _verified_sources(cfg)
     hashed = perf_counter()
     register = read_exclusion_register()
-    knowledge = load_knowledge(cfg, exclusion_register=register, require_all_reviewed=True)
+    if release == RELEASE and taxonomy_change is not None:
+        raise ValueError(f"{RELEASE} uses the original taxonomy without a simulated change.")
+    change = taxonomy_change.read_bytes() if taxonomy_change is not None else None
+    knowledge = load_knowledge(
+        cfg, exclusion_register=register, require_all_reviewed=True, taxonomy_change=change
+    )
     loaded = perf_counter()
     if release == RELEASE and len(knowledge.excluded_observations) != 167:
         raise ValueError("kg-v1.0 must account for the original 167 exact reviewed observations.")
@@ -171,6 +188,8 @@ def validate_release(cfg, release, *, expected_manifest=None):
             **validation,
         },
     }
+    if change is not None:
+        manifest["taxonomy_change"] = {"file": taxonomy_change.name, "sha256": sha256(change).hexdigest()}
     manifest["release_sha256"] = _manifest_fingerprint(manifest)
     if expected_manifest is not None:
         verify_manifest(expected_manifest, manifest)
@@ -181,7 +200,13 @@ def validate_release(cfg, release, *, expected_manifest=None):
         manifest_seconds=finished - validated,
         total_seconds=finished - started,
     )
-    return {"manifest": manifest, "timing_seconds": timing, "peak_rss_bytes": _peak_rss_bytes()}
+    result = {"manifest": manifest, "timing_seconds": timing, "peak_rss_bytes": _peak_rss_bytes()}
+    if inspect_category is not None:
+        parent = knowledge.taxonomy.set_index("categoryid").at[inspect_category, "parentid"]
+        result["inspected_category"] = {
+            "categoryid": inspect_category, "parentid": None if pd.isna(parent) else int(parent),
+        }
+    return result
 
 
 def _write_json(path, value, *, mode="w"):
@@ -193,27 +218,47 @@ def _write_json(path, value, *, mode="w"):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("prepare", "verify"):
+    for command in ("prepare", "verify", "check-proposal"):
         subparser = commands.add_parser(command)
-        subparser.add_argument("manifest", type=Path)
+        if command != "check-proposal":
+            subparser.add_argument("manifest", type=Path)
         subparser.add_argument("--report", type=Path, default=os.environ.get("RECS_KNOWLEDGE_REPORT"))
+        subparser.add_argument("--inspect-category", type=int)
     commands.choices["prepare"].add_argument("--release", default=RELEASE)
+    commands.choices["prepare"].add_argument("--taxonomy-change", type=Path)
+    commands.choices["check-proposal"].add_argument("--release", required=True)
+    commands.choices["check-proposal"].add_argument("--taxonomy-change", type=Path, required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     try:
-        if args.report is not None and args.report.resolve() == args.manifest.resolve():
+        manifest_path = getattr(args, "manifest", None)
+        if args.report is not None and manifest_path is not None and args.report.resolve() == manifest_path.resolve():
             raise ValueError("The run report must use a different path from the release manifest.")
-        expected = read_manifest(args.manifest) if args.command == "verify" else None
-        if expected is None and args.manifest.exists():
-            raise FileExistsError(f"Knowledge manifest already exists: {args.manifest}")
-        release = expected["release"] if expected is not None else args.release
-        result = validate_release(load_config(), release, expected_manifest=expected)
-        if expected is None:
-            _write_json(args.manifest, result["manifest"], mode="x")
+        expected = read_manifest(manifest_path) if args.command == "verify" else None
+        if args.command == "prepare" and manifest_path.exists():
+            raise FileExistsError(f"Knowledge manifest already exists: {manifest_path}")
+        if expected is not None:
+            release = expected["release"]
+            change_path = _recorded_change_path(manifest_path, expected)
+        else:
+            release, change_path = args.release, args.taxonomy_change
+        if change_path is not None and args.command == "prepare":
+            if change_path.parent.resolve() != manifest_path.parent.resolve() or change_path.suffix != ".csv":
+                raise ValueError("The taxonomy change must be a CSV next to the release manifest.")
+        if args.report is not None and change_path is not None and args.report.resolve() == change_path.resolve():
+            raise ValueError("The run report must use a different path from the taxonomy change.")
+        result = validate_release(
+            load_config(), release, expected_manifest=expected, taxonomy_change=change_path,
+            inspect_category=args.inspect_category,
+        )
+        if args.command == "prepare":
+            _write_json(manifest_path, result["manifest"], mode="x")
         if args.report is not None:
             _write_json(args.report, result)
         manifest = result["manifest"]
         LOGGER.info("Release SHA-256: %s", manifest["release_sha256"])
+        if args.inspect_category is not None:
+            LOGGER.info("Inspected category: %s", result["inspected_category"])
         LOGGER.info("Validated %d categories and %d accepted observations in %d SHACL batches; %d exact exclusions",
                     manifest["counts"]["taxonomy"], manifest["counts"]["accepted_history"],
                     manifest["integrity"]["batches"], manifest["counts"]["applied_exclusions"])
